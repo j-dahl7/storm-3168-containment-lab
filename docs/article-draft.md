@@ -1,7 +1,7 @@
 ---
 title: "Storm-3168: When Does a Compromised Service Principal Actually Lose Access?"
 date: 2026-10-05
-lastmod: 2026-10-05
+lastmod: 2026-12-12
 category: "Resilience & Recovery"
 categories: ["Resilience & Recovery"]
 tags: ["microsoft-sentinel", "azure", "service-principal", "incident-response", "azure-rbac", "azure-storage", "kql", "non-human-identity"]
@@ -69,9 +69,9 @@ The final article will lead with observed intervals and remaining access. The ta
         <td data-label="Experiment">Disable service-principal sign-in</td>
         <td data-label="Credential or evidence path">Fixed ARM token; separate issuance check</td>
         <td data-label="Microsoft documents (expectation, not a result)">New issuance should be blocked. No ARM cutoff established by CAE: <a href="https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation-workload">CAE covers Graph only</a>.</td>
-        <td data-label="Valid trials">0 / 3</td>
-        <td data-label="Access-loss interval">Pending</td>
-        <td data-label="What still worked">Pending</td>
+        <td data-label="Valid trials">One reviewed observation. Series incomplete.</td>
+        <td data-label="Access-loss interval">Censored at recorded token expiry. No cutoff established.</td>
+        <td data-label="What still worked">35 successful ARM responses after disablement, with 23 inconclusive samples.</td>
       </tr>
       <tr>
         <td data-label="Experiment">Remove the tested application secret</td>
@@ -137,7 +137,9 @@ Access-token lifetimes are normally variable, often 60-90 minutes; client, resou
 
 That is 12 core cases, 13 action configurations and 39 minimum independent trials. The larger matrix remains an extension, including application deactivation, destructive prevention tests and recovery. It is not the minimum scope for this article.
 
-One earlier no-action control did complete: three ARM reads before and three after the control point, using the same token. Four earlier pilot attempts were incomplete. Those receipts, the synthetic KQL replay and the responder dry run are implementation checks; none fills a revocation row in this table. The [verification record](verification-status.md) keeps those distinctions visible.
+In the [October 6 execution record](live-execution-status.md), the last successful request in CORE05-A began 3,420.9 seconds after acknowledgment. Gaps prevent a claim of continuous access. The harness stopped locally at the recorded expiry without observing a qualified denial. The last success cannot establish when access ended.
+
+An earlier no-action control completed three ARM reads before and three after the control point using the same token. Four earlier pilot attempts were incomplete. The [verification record](verification-status.md) distinguishes these implementation checks from response trials.
 
 ## Why Storm-3168 is the right incident to examine
 
@@ -178,6 +180,7 @@ This small query is a visibility check, not a threat-actor detector. Replace the
 let LabGroup = tolower("/subscriptions/<subscription>/resourceGroups/<lab>");
 AzureActivity
 | where TimeGenerated > ago(1h)
+| extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | extend NormalizedId = tolower(ResourceId)
 | where NormalizedId == LabGroup
     or NormalizedId startswith strcat(LabGroup, "/")

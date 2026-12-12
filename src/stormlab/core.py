@@ -1107,8 +1107,9 @@ def observation_summary(probes: list[dict], *, baseline_allowed: bool = False,
         elif outcome in {"allowed", "expired"}:
             close("access_returned" if outcome == "allowed" else "credential_expired")
         elif segment is not None:
-            # Unknown observations neither advance nor reset a denial series.
+            # A gap cannot contribute elapsed time to sustained denial.
             segment["inconclusive_samples"] += 1
+            close("observation_gap")
         if outcome not in DENIAL_OUTCOMES | {"allowed", "expired"}:
             gaps.append({"elapsed_seconds": value, "outcome": outcome})
         if outcome == "allowed":

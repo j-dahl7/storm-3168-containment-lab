@@ -97,8 +97,9 @@ def desired_settings(original: dict, ip: str, enable_shared_key: bool) -> dict:
     return desired
 
 
-def patch_settings(guard: Guard, target: dict) -> None:
-    account(guard)
+def patch_settings(guard: Guard, target: dict, *, expected: dict) -> None:
+    if settings(account(guard)) != expected:
+        raise SafetyError("Storage settings changed before write; reconcile before continuing")
     response = guard.http.request("PATCH", ARM + guard.m.storage_id + API,
                                   {"Authorization": "Bearer " + guard.operator.token("arm")},
                                   {"properties": target})
@@ -272,7 +273,7 @@ def restore(guard: Guard, state: dict, execute: bool) -> dict:
         raise SafetyError("Concurrent configuration drift; refusing blind restore")
     if not execute:
         return {"status": "restore_planned", "settings_restored": False}
-    patch_settings(guard, original)
+    patch_settings(guard, original, expected=current)
     return {"status": "original_settings_verified", "settings_restored": True}
 
 
@@ -364,7 +365,7 @@ def prepare(data: dict, guard: Guard, ip: str, mode: str, enable_shared_key: boo
     credential = ""
     try:
         require_budget()
-        patch_settings(guard, state["prepared_settings"])
+        patch_settings(guard, state["prepared_settings"], expected=original)
         state["status"] = "network_prepared"
         save(state_path, state)
         require_budget()

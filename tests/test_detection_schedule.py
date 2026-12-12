@@ -29,6 +29,16 @@ def observed_at(event_minute, arrival_minute, runs, gate_minutes):
 
 
 class DetectionScheduleTests(unittest.TestCase):
+    def test_optional_rule_example_is_complete_disabled_and_expired(self):
+        example = json.loads((ROOT / "detections/sentinel-rule.parameters.example.json").read_text())["parameters"]
+        required = {key for key, value in TEMPLATE["parameters"].items() if "defaultValue" not in value}
+        self.assertTrue(required.issubset(example))
+        self.assertTrue(set(example).issubset(TEMPLATE["parameters"]))
+        self.assertIs(example["enableRule"]["value"], False)
+        before, after = (datetime.fromisoformat(example[key]["value"]) for key in ("notBeforeUtc", "notAfterUtc"))
+        self.assertLess(before, after)
+        self.assertLess(after, datetime(2001, 1, 1, tzinfo=timezone.utc))
+
     def test_fast_event_counterexample_old_gate_misses_new_gate_covers(self):
         self.assertIsNone(observed_at(1, 1.1, [5, 10, 15, 20, 25], 5))
         self.assertEqual(observed_at(1, 1.1, [5, 10, 15, 20, 25], GATE_MINUTES), 10)

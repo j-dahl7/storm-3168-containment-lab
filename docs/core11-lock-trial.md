@@ -30,6 +30,11 @@ and execute only the exact recorded lock removal:
 ```powershell
 python -m stormlab respond --manifest private/manifest.json `
   --subscription SUBSCRIPTION_UUID --action lock-remove
+```
+
+After reviewing the preview and authorizing that exact lock removal, run the separate execution step.
+
+```powershell
 python -m stormlab respond --manifest private/manifest.json `
   --subscription SUBSCRIPTION_UUID --action lock-remove `
   --execute --confirm-lab-id LAB_UUID

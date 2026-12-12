@@ -107,6 +107,14 @@ class BaselineSafetyTests(unittest.TestCase):
                 baseline.restore(Mock(m=M), state(), True)
         update.assert_not_called()
 
+    def test_change_after_initial_read_blocks_patch(self):
+        guard = Mock(m=M)
+        with patch.object(baseline, "account", side_effect=[
+                {"properties": state()["prepared_settings"]}, {"properties": closed()}]):
+            with self.assertRaisesRegex(SafetyError, "changed before write"):
+                baseline.restore(guard, state(), True)
+        guard.http.request.assert_not_called()
+
     def test_restore_accepts_deliberate_shared_key_disable(self):
         current = baseline.desired_settings(closed(), "8.8.8.8", False)
         with patch.object(baseline, "account", return_value={"properties": current}), patch.object(baseline, "patch_settings") as update:

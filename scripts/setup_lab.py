@@ -14,6 +14,56 @@ from lab_support import ROOT, assert_context, assert_owned, az, guid, private_pa
 from live_trial import graph_token, request
 
 
+def foundation_ids(manifest: dict) -> dict:
+    prefix = rg_id(manifest) + "/providers/"
+    return {
+        "storageResourceId": prefix + "Microsoft.Storage/storageAccounts/" + manifest["storage_account"],
+        "workspaceResourceId": prefix + "Microsoft.OperationalInsights/workspaces/" + manifest["workspace_name"],
+    }
+
+
+def require_empty_foundation(manifest: dict, resources: object) -> None:
+    if not isinstance(resources, list) or resources:
+        raise RuntimeError("Cannot verify an empty resource group; refusing upsert")
+    sys.path.insert(0, str(ROOT / "src"))
+    from stormlab.core import Manifest, AzureCLI, Guard, HTTP
+    model = Manifest.from_dict(manifest)
+    guard = Guard(model, HTTP(), AzureCLI(model, model.subscription_id))
+    versions = {"storageResourceId": "2023-05-01", "workspaceResourceId": "2023-09-01"}
+    for key, resource_id in foundation_ids(manifest).items():
+        response = guard.read("arm", resource_id + "?api-version=" + versions[key])
+        if response.transport_error or response.status != 404:
+            raise RuntimeError("Exact foundation resource absence unconfirmed; refusing upsert")
+
+
+def verify_foundation(manifest: dict, deployment: object) -> None:
+    properties = deployment.get("properties") if isinstance(deployment, dict) else None
+    if not isinstance(properties, dict) or properties.get("provisioningState") != "Succeeded":
+        raise RuntimeError("Foundation deployment success unconfirmed")
+    outputs = properties.get("outputs")
+    expected = {**foundation_ids(manifest), "ownershipGatePassed": True,
+                "sentinelRequested": manifest["sentinel_enabled"]}
+    for key, value in expected.items():
+        row = outputs.get(key) if isinstance(outputs, dict) else None
+        actual = row.get("value") if isinstance(row, dict) else None
+        if type(actual) is not type(value) or str(actual).casefold() != str(value).casefold():
+            raise RuntimeError("Foundation output missing or mismatched; reconcile before resuming")
+
+
+def require_no_directory_group(result: object) -> None:
+    if (not isinstance(result, dict) or "@odata.nextLink" in result
+            or not isinstance(result.get("value"), list) or result["value"]):
+        raise RuntimeError("Cannot verify an empty directory group lookup; refusing adoption")
+
+
+def verify_assignment(record: dict, created: object) -> None:
+    keys = {"id": "id", "principal_id": "principalId", "role_definition_id": "roleDefinitionId", "scope": "scope"}
+    if not isinstance(created, dict) or any(
+            not isinstance(created.get(key), str) or created[key].lower() != record[field].lower()
+            for field, key in keys.items()):
+        raise RuntimeError("Role assignment response missing or mismatched; reconcile the recorded intent")
+
+
 def validate_identity_resume(manifest: dict) -> None:
     """Allow only recorded pre-group stages; validate partial actor separately."""
     sys.path.insert(0, str(ROOT / "src"))
@@ -120,8 +170,8 @@ def main() -> int:
     if not args.execute:
         return 0
     if not (args.resume_empty_group or args.resume_identity):
-        if az("group", "exists", "--subscription", args.subscription, "--name", manifest["resource_group"]):
-            raise RuntimeError("Resource group exists; refusing adoption")
+        if az("group", "exists", "--subscription", args.subscription, "--name", manifest["resource_group"]) is not False:
+            raise RuntimeError("Resource group absence unconfirmed; refusing adoption")
         save(path, manifest)
         az("group", "create", "--subscription", args.subscription, "--name", manifest["resource_group"],
            "--location", args.location, "--tags", f"storm3168LabId={lab_id}", "purpose=storm3168-containment-lab", "disposable=true")
@@ -131,15 +181,16 @@ def main() -> int:
     if not args.resume_identity:
         # A new group cannot contain pre-existing resources. Stop if that invariant changed.
         resources = az("resource", "list", "--subscription", args.subscription, "--resource-group", manifest["resource_group"])
-        if resources:
-            raise RuntimeError("New resource group is no longer empty; refusing upsert")
+        require_empty_foundation(manifest, resources)
         assert_owned(manifest, args.subscription)
-        az("deployment", "group", "create", "--subscription", args.subscription,
+        deployment = az("deployment", "group", "create", "--subscription", args.subscription,
            "--resource-group", manifest["resource_group"], "--name", "storm3168-foundation",
            "--template-file", str(ROOT / "infra" / "main.bicep"), "--parameters",
            f"expectedSubscriptionId={args.subscription}", f"labId={lab_id}", f"location={args.location}",
            f"storageAccountName={manifest['storage_account']}", f"workspaceName={manifest['workspace_name']}",
            f"enableSentinel={str(args.enable_sentinel).lower()}", "workspaceDailyQuotaGb=0.1")
+        verify_foundation(manifest, deployment)
+        assert_owned(manifest, args.subscription)
         manifest["stages"].append("foundation-created")
         save(path, manifest)
     display_name = f"storm3168-{lab_id}"
@@ -168,8 +219,7 @@ def main() -> int:
     assert_owned(manifest, args.subscription)
     query = urllib.parse.urlencode({"$filter": "displayName eq '" + display_name + "-access'", "$select": "id"})
     existing_groups = request("GET", "https://graph.microsoft.com/v1.0/groups?" + query, graph_token(args.subscription))
-    if existing_groups.get("value"):
-        raise RuntimeError("A matching group already exists but is not recorded; reconcile instead of adopting")
+    require_no_directory_group(existing_groups)
     assert_owned(manifest, args.subscription)
     group = request("POST", "https://graph.microsoft.com/v1.0/groups", graph_token(args.subscription),
                     {"displayName": display_name + "-access", "mailNickname": "storm3168" + suffix,
@@ -187,9 +237,10 @@ def main() -> int:
     manifest["role_assignments"].append(assignment)
     save(path, manifest)
     assert_owned(manifest, args.subscription)
-    az("role", "assignment", "create", "--subscription", args.subscription, "--name", assignment_name,
-       "--assignee-object-id", assignment["principal_id"], "--assignee-principal-type", "ServicePrincipal",
-       "--role", role[0]["name"], "--scope", assignment["scope"])
+    created = az("role", "assignment", "create", "--subscription", args.subscription, "--name", assignment_name,
+                 "--assignee-object-id", assignment["principal_id"], "--assignee-principal-type", "ServicePrincipal",
+                 "--role", role[0]["name"], "--scope", assignment["scope"])
+    verify_assignment(assignment, created)
     manifest["stages"].append("direct-role-created")
     save(path, manifest)
     print(json.dumps({"status": "setup_completed", "manifest": str(path.relative_to(ROOT)), "credentials_created": False,

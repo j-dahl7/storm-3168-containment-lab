@@ -19,6 +19,50 @@ LAB = "33333333-3333-4333-8333-333333333333"
 
 
 class OperatorSafetyTests(unittest.TestCase):
+    def test_empty_or_mismatched_assignment_receipt_cannot_complete_setup(self):
+        record = dict(id="assignment", principal_id="actor", role_definition_id="role", scope="lab")
+        success = dict(id="assignment", principalId="actor", roleDefinitionId="role", scope="lab")
+        setup_lab.verify_assignment(record, success)
+        for row in (None, {}, *(dict(success, **{key: "other"}) for key in success)):
+            with self.assertRaises(RuntimeError):
+                setup_lab.verify_assignment(record, row)
+
+    def test_unknown_is_not_an_empty_directory_lookup(self):
+        setup_lab.require_no_directory_group({"value": []})
+        for result in (None, {}, {"value": None}, {"value": {}}, {"value": [{}]},
+                       {"value": [], "@odata.nextLink": "more"}):
+            with self.assertRaises(RuntimeError):
+                setup_lab.require_no_directory_group(result)
+
+    def test_empty_foundation_requires_two_positive_absence_reads(self):
+        from stormlab.core import Response
+        data = self.partial_manifest()
+        data.pop("actor")
+        for invalid in (None, False, {}, [{}]):
+            with self.assertRaises(RuntimeError):
+                setup_lab.require_empty_foundation(data, invalid)
+        with patch("stormlab.core.Guard.read", return_value=Response(404)) as read:
+            setup_lab.require_empty_foundation(data, [])
+        self.assertEqual([call.args[1].split("?")[0] for call in read.call_args_list],
+                         list(setup_lab.foundation_ids(data).values()))
+        for status in (0, 200, 403, 429):
+            with patch("stormlab.core.Guard.read", side_effect=[Response(404), Response(status)]):
+                with self.assertRaises(RuntimeError):
+                    setup_lab.require_empty_foundation(data, [])
+
+    def test_foundation_requires_all_confirmations_before_recording_stage(self):
+        data = dict(self.partial_manifest(), sentinel_enabled=False)
+        outputs = {k: {"value": v} for k, v in dict(setup_lab.foundation_ids(data),
+                   ownershipGatePassed=True, sentinelRequested=False).items()}
+        receipt = {"properties": {"provisioningState": "Succeeded", "outputs": outputs}}
+        setup_lab.verify_foundation(data, receipt)
+        for field in outputs:
+            for wrong in (None, 1, "other"):
+                changed = copy.deepcopy(receipt)
+                changed["properties"]["outputs"][field]["value"] = wrong
+                with self.assertRaises(RuntimeError):
+                    setup_lab.verify_foundation(data, changed)
+
     def partial_manifest(self):
         data = json.loads((ROOT / "config/manifest.example.json").read_text())
         data["role_assignments"] = []
@@ -95,13 +139,18 @@ class OperatorSafetyTests(unittest.TestCase):
                 azure.assert_not_called()
                 self.assertFalse(target.exists())
 
-    def test_setup_refuses_existing_group_before_manifest_write(self):
+    def test_setup_refuses_existing_or_unverified_group_before_manifest_write(self):
+        for result in (True, None, 0, "false", [], {}):
+            with self.subTest(result=result):
+                self.check_group(result)
+
+    def check_group(self, result):
         with tempfile.TemporaryDirectory() as temporary:
             target = pathlib.Path(temporary) / "manifest.json"
             argv = ["setup_lab.py", "--subscription", SUB, "--budget-usd", "10", "--execute"]
             with patch.object(sys, "argv", argv), patch.object(setup_lab, "private_path", return_value=target), \
                  patch.object(setup_lab, "assert_context", return_value={"tenantId": TENANT}), \
-                 patch.object(setup_lab, "az", return_value=True) as azure, contextlib.redirect_stdout(io.StringIO()):
+                 patch.object(setup_lab, "az", return_value=result) as azure, contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError, "refusing adoption"):
                     setup_lab.main()
                 self.assertEqual(azure.call_count, 1)

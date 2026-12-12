@@ -29,7 +29,7 @@ The execution order is:
 1. Disable the recorded responder workflow, verify its state, and verify no nonterminal runs remain. Disabling a workflow does not cancel an existing run; cleanup refuses to delete while one remains. A paginated or ambiguous run response also stops cleanup for review.
 2. Delete and verify absence of only the role assignments recorded in the manifest and responder state, then the recorded custom responder role. Built-in role definitions are never deleted. If another unrecorded assignment still uses the custom role, a provider refusal must be reconciled; the helper will not find and delete that assignment.
 3. Delete the recorded responder workflow. Azure manages its system-assigned identity's lifecycle; cleanup does not issue a separate Graph delete for that identity.
-4. Delete the recorded actor SP, application, and security group, with grants checked absent again before identity deletion.
+4. Delete the recorded actor SP and application, with grants checked absent again before identity deletion. The Entra security group is always retained. The helper checks visible direct members and scoped grants for unexpected changes before cleanup and again before each target write. These scoped reads cannot establish complete tenant-wide membership or grant coverage. Have the assigned owner separately review all members, service principals, nested groups and dependent grants before any manual group retirement. Leave shared groups intact.
 5. Delete storage and/or the workspace **only if separately included and acknowledged**.
 
 There is no resource-group delete, purge, bulk resource deletion, lock delete, callback URL, token output, automatic permission grant, or mutation retry. Execution refuses an active/incomplete local trial lease. Serialize other checkouts and direct cloud clients too; Azure does not provide an atomic transaction spanning ownership checks and multiple services.
@@ -41,7 +41,11 @@ Before mutation, cleanup reads both resource-group and storage-account lock coll
 ```powershell
 python -m stormlab respond --manifest private/manifest.json `
   --subscription "<manifest subscription UUID>" --action lock-remove
+```
 
+Only after reviewing that exact lock and authorizing its removal, run the separate execution step.
+
+```powershell
 python -m stormlab respond --manifest private/manifest.json `
   --subscription "<manifest subscription UUID>" --action lock-remove `
   --execute --confirm-lab-id "<manifest lab UUID>"
