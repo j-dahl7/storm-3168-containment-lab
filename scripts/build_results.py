@@ -206,11 +206,26 @@ def assess(path: Path, index: int, entries: dict, repository: Path | None) -> tu
                     receipt.get("executor_receipt", {}).get("response_outcome") != "role_assignment_removed_access_unverified"):
                 reasons.append("executor_execution_or_cleanup_unverified")
         summary = summarize_trial(receipt, baseline, actions, post)
+        if not summary["window_complete"]:
+            reasons.append("incomplete_observation_window")
+        if actions and not summary["mutation_acknowledged"]:
+            result.update(action_acknowledged_at=None, gap_count=len(summary["observation_gaps"]),
+                          transition_timing="bounded_by_observed_clocks", uncensored_interval=False)
+            reasons.append("action_acknowledgment_unverified")
+            raise SafetyError("No acknowledged time origin")
         anchor = evidence_time(actions[0].get("acknowledged_at")) if actions else evidence_time(receipt.get("action_returned_at"))
         action_started = evidence_time(actions[0].get("request_started_at")) if actions else anchor
         probes = [r for r in baseline + post if r.get("kind") == "probe"]
         post_probes = [r for r in post if r.get("kind") == "probe"]
-        qualified = [x for x in summary["denial_intervals"] if x["sustained"]]
+        endpoint = "lock_denied" if case == "CORE11" else "authorization_denied"
+        sustained = [x for x in summary["denial_intervals"] if x["sustained"]]
+        qualified = [x for x in sustained if x["outcome"] == endpoint]
+        result.update(planned_denial_class=endpoint, observed_denial_class=endpoint if qualified else None,
+                      other_sustained_denials=sorted({x["outcome"] for x in sustained if x["outcome"] != endpoint}))
+        returned = bool(qualified and any(row.get("outcome") == "allowed" and
+                        evidence_time(row.get("request_started_at", row.get("timestamp"))) - anchor >
+                        qualified[0]["first_observed_seconds"] for row in post_probes))
+        result["access_returned"] = returned
         first = next((r for r in post_probes if qualified and r.get("outcome") == qualified[0]["outcome"] and
                       abs(evidence_time(r.get("request_started_at", r.get("timestamp"))) - anchor - qualified[0]["first_observed_seconds"]) < 0.00001), None)
         cutoff = evidence_time(first.get("request_started_at", first.get("timestamp"))) if first else float("inf")
@@ -229,16 +244,16 @@ def assess(path: Path, index: int, entries: dict, repository: Path | None) -> tu
                       post_action_counts=known_counts, last_allowed=left, first_denial_in_qualified_series=right,
                       observed_interval_seconds=interval, observation_end_reason=summary["observation_end_reason"],
                       expiry_observed=any(r.get("outcome") == "expired" for r in post_probes),
-                      denial_onset_right_censored=summary["denial_onset_right_censored"], gap_count=len(gaps),
+                      denial_onset_right_censored=not qualified and bool(left), gap_count=len(gaps),
                       prerequisite_credential_rejection_observed=summary.get("prerequisite_credential_rejection_observed", False),
                       new_token_check={"status": issuance_status, "one_shot": issuance_status != "not_requested", "replaced_fixed_token": False},
                       action_causality="not_established_by_summary")
         # Unknown samples/gaps and a capped window exclude numeric aggregation.
-        result["uncensored_interval"] = bool(interval and not gaps and not receipt.get("observation_window", {}).get("expiry_window_capped") and case != "implementation-control")
+        result["uncensored_interval"] = bool(interval and not gaps and not returned and summary["window_complete"] and not result["other_sustained_denials"] and not receipt.get("observation_window", {}).get("expiry_window_capped") and case != "implementation-control")
         action_shape = {k: v for k, v in receipt["action_target"].items() if k not in {"role_assignment_id", "credential_key_id"}}
         comparable = (case, variant, receipt["capability"], receipt["auth"], model.location, code_digest,
                       digest(action_shape), model.storage_id, receipt.get("observation_window", {}).get("mode"), receipt.get("probe_interval_seconds"))
-        comparable += (result["transport_address_family"],)
+        comparable += (endpoint, result["transport_address_family"])
     except (SafetyError, ValueError, TypeError, KeyError, AttributeError, IndexError):
         reasons.append("phase_linkage_or_schema_unverified")
     if entry.get("operator_reviewed") is True and entry.get("decision") == "accepted":
@@ -273,7 +288,8 @@ def build_report(paths: list[Path], review: dict | None = None, repository: Path
     for key, rows in groups.items():
         frequencies = {identity: sum(other == identity for _, other in rows) for _, identity in rows}
         usable = [result for result, identity in rows if result.get("uncensored_interval") and frequencies[identity] == 1]
-        aggregate = {"case": key[0], "configuration": key[1], "capability": key[2], "auth": key[3], "transport_address_family": key[-1],
+        aggregate = {"case": key[0], "configuration": key[1], "capability": key[2], "auth": key[3], "denial_class": key[-2], "transport_address_family": key[-1],
+                     "cohort": digest(key)[:12],
                      "accepted_trials": len(rows), "comparable_uncensored_trials": len(usable), "median_observed_interval_seconds": None,
                      "duplicate_credential_trials_excluded": sum(frequencies[identity] > 1 for _, identity in rows),
                      "labels": [result["label"] for result, _ in rows]}
@@ -291,17 +307,21 @@ def build_report(paths: list[Path], review: dict | None = None, repository: Path
 def markdown(report: dict) -> str:
     lines = ["# Candidate measurement report", "", "Operator evidence review: " + REVIEWER + ". This file is not publication approval.", ""]
     for field, title in (("implementation_checks", "Reviewed implementation checks"), ("accepted_trials", "Accepted response trials"), ("unreviewed_trials", "Unreviewed observations"), ("failed_or_incomplete_trials", "Failed or incomplete attempts"), ("rejected_trials", "Rejected evidence")):
-        lines += ["## " + title, "", "| Label | Case / configuration | Capability | Observed interval (seconds after action ACK) | Gaps |", "|---|---|---|---|---|"]
+        lines += ["## " + title, "", "| Label | Case / configuration | Capability | Transport | Denial class | Observed interval (seconds after action ACK) | Gaps |", "|---|---|---|---|---|---|---|"]
         for row in report[field]:
             span = row.get("observed_interval_seconds")
             display = f"({span['lower']}, {span['upper']}]" if span else "Not established"
-            lines.append(f"| {row['label']} | {row['case']} / {row['configuration']} | {row['capability']} | {display} | {row.get('gap_count', 'not observed')} |")
-        if not report[field]: lines.append("| None | | | | |")
+            if not span and row.get("last_allowed"):
+                display = f"Censored, last allowed at {row['last_allowed']['request_seconds_after_action_ack']} s"
+            if row.get("access_returned"):
+                display += " (access returned)"
+            lines.append(f"| {row['label']} | {row['case']} / {row['configuration']} | {row['capability']} | {row.get('transport_address_family', 'unknown')} | {row.get('observed_denial_class') or 'none'} | {display} | {row.get('gap_count', 'not observed')} |")
+        if not report[field]: lines.append("| None | | | | | | |")
         lines.append("")
     lines += ["## Aggregate intervals", ""]
     for row in report["aggregates"]:
         median = row["median_observed_interval_seconds"]
-        lines.append(f"- {row['case']} / {row['capability']}: " + (f"median interval ({median['lower']}, {median['upper']}] seconds from {row['comparable_uncensored_trials']} comparable uncensored trials." if median else "No numeric median; fewer than three comparable uncensored accepted trials."))
+        lines.append(f"- {row['case']} / {row['configuration']} / {row['capability']} / {row['transport_address_family']} / {row['denial_class']} / cohort {row['cohort']} ({', '.join(row['labels'])}) – " + (f"median interval ({median['lower']}, {median['upper']}] seconds from {row['comparable_uncensored_trials']} comparable uncensored trials." if median else "No numeric median; fewer than three comparable uncensored accepted trials."))
     if not report["aggregates"]: lines.append("No accepted comparable response series.")
     lines += ["", "## Interpretation limits", ""] + ["- " + note for note in report["limits"]]
     return "\n".join(lines) + "\n"

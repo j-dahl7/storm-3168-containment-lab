@@ -43,7 +43,6 @@ class ResultsBuilderTests(unittest.TestCase):
                        private_note="DO_NOT_PUBLISH_SECRET_OR_PROVIDER_BODY")
         for rows in (baseline, post):
             for row in rows: row["credential_label"] = credential
-            rows.append({"kind": "run_end", "run_id": rows[0]["run_id"], "status": "completed"})
         if action == "none":
             actions = []
             receipt.pop("action_receipt", None)

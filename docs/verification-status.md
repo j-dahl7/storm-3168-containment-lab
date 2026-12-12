@@ -34,7 +34,7 @@ Final local checks for this pass: **262 tests passed** (238 harness/operator and
 24 workflow tests), both asset validators passed, all ten Bicep files compiled,
 and the offline demo and summary completed. The revised fixtures cover 18
 synthetic records; the generated actual-query replay also checks the full-batch
-selection. That new replay has not been executed in Kusto. The site's production
+selection. This describes the source-only stage before the 18-case service check. The site's production
 and preview builds passed, drafts remained excluded from production, and all
 five visuals passed native/Arial/Verdana bounds checks. Desktop and 390px mobile
 preview checks found no broken images or page/table horizontal overflow.
@@ -96,7 +96,7 @@ to its tested source revision. The article and site lab stay draft.
 ## Remaining acceptance work
 
 1. Freeze a reviewed source revision and complete a stable no-action baseline.
-2. Validate provider-table KQL and explicitly configure the selected log routes; the synthetic replay is already service-checked.
+2. Validate provider-table KQL and explicitly configure the selected log routes; repeat the revised synthetic replay under separate authorization.
 3. Exercise real exact-target responder execution, then the native incident
    dispatcher, with independent fixed-token verification. The runtime dry-run
    and safe shutdown have already been checked.
@@ -107,3 +107,9 @@ to its tested source revision. The article and site lab stay draft.
 6. Reconcile cleanup, cost and residual access, then update source pins and the
    article's measured results. Conditional Access/risk experiments remain not
    tested without their separate prerequisites.
+
+### Synthetic replay history
+
+The 2026-10-05 record covers successive 15-row and 18-case checks. The 18-case revision includes a batch check. The 2026-10-06 record reports 25 cases plus one batch. Historical service receipts with submitted query hashes were unavailable for this review. The earlier 25-case replay in source revision `7a682c4` has LF-normalized SHA-256 `4dcb0d7f0fb12e2e8be1f987120cb849805bde4c7137a8699e71c3b0823f8194`. That local hash alone cannot identify what a service executed.
+
+The current offline revision checks 25 individual cases, the full batch and duplicate value selection. Its LF-normalized replay SHA-256 is `8ad06bc6addd415dd95aa08a35afa368ed702840d6df1028c89295b5c3bbbc67`. No Kusto execution or native delivery is claimed for this revision. Current measurements remain subject to the separate [live execution record](../docs/live-execution-status.md). No new response series has been accepted.

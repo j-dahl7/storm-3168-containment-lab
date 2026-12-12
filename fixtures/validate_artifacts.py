@@ -52,6 +52,7 @@ def main():
                    or utc(row["EventSubmissionTimestamp"]) or utc(row["TimeGenerated"]))
         matched = bool(
             utc(row["TimeGenerated"]) >= ref - timedelta(days=1)
+            and utc("2026-10-01T11:00:00Z") <= utc(row["TimeGenerated"]) <= ref <= utc("2026-10-01T13:00:00Z")
             and oid == principal
             and (resource == rg or resource.startswith(rg + "/"))
             and ref - timedelta(minutes=20) < arrival <= ref
@@ -77,7 +78,12 @@ def main():
     assert all(config["minimum_independent_trials"] == 3
                for c in matrix for config in c["action_configurations"])
     extended = documents["fixtures/test-matrix.extended.json"]["cases"]
-    assert len(extended) == 66
+    with (ROOT / "docs/test-matrix-extended.csv").open(encoding="utf-8", newline="") as stream:
+        csv_extended = list(csv.DictReader(stream))
+    assert len(extended) == len(csv_extended) == 66
+    for case, row in zip(extended, csv_extended, strict=True):
+        assert all(row[key] == str(value) for key, value in case.items() if key != "observations"), case["case_id"]
+        assert case["observations"] == [] and not any(row[key] for key in row if key.startswith("observed_"))
     assert set(c["phase"] for c in extended) == set(range(1, 7))
     with (ROOT / "docs/test-matrix.csv").open(encoding="utf-8", newline="") as stream:
         csv_cases = list(csv.DictReader(stream))

@@ -168,7 +168,7 @@ class BaselineSafetyTests(unittest.TestCase):
             path = Path(directory) / "state.json"
             error = None
             try:
-                baseline.prepare(DATA, guard, "8.8.8.8", "shared-key", True, hold_seconds, path, True, sleeper=sleeper, announce=lambda _: None)
+                baseline.prepare(DATA, guard, "8.8.8.8", "shared-key", True, hold_seconds, path, True, sleeper=sleeper, announce=lambda _: None, clock=lambda: sleeper.call_count)
             except (SafetyError, KeyboardInterrupt) as exc:
                 error = exc
             result = json.loads(path.read_text())

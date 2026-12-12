@@ -23,15 +23,15 @@ def trial_fixture(outcomes):
     stamp = lambda seconds: (anchor + timedelta(seconds=seconds)).isoformat()
     target = response_target(Manifest.from_dict(fixture()), "sp-disable")
     action = {"kind": "response", "action": "sp-disable", "executed": True, "target": target, "status": "configuration_verified_capability_unproven",
-              "http_status": 204, "postcondition_verified": True, "request_started_at": stamp(-1), "acknowledged_at": stamp(0)}
+              "http_status": 204, "mutation_acknowledged": True, "postcondition_verified": True, "request_started_at": stamp(-1), "acknowledged_at": stamp(0)}
     receipt = {"run_id": "safe-random-trial", "action": "sp-disable", "capability": "arm-tag-write", "auth": "bearer",
                "credential_label": LABEL, "token_refresh": False, "probe_runs": {"baseline": "before", "post_action": "after"},
                "action_requested_at": stamp(-1), "action_target": target, "action_receipt": action, "access_path": target["access_path"],
                "frozen_token_metadata": {"aud": "https://management.azure.com/", "iat": 1767225500, "exp": 1767232800}}
     def phase(run, observations):
         identity = {"run_id": run, "capability": "arm-tag-write", "auth": "bearer", "credential_label": LABEL}
-        return [{"kind": "run_start", "token_metadata": dict(receipt["frozen_token_metadata"]), **identity}] + [{"kind": "probe", "outcome": outcome, "elapsed_seconds": elapsed,
-                "timestamp": stamp(elapsed), "request_started_at": stamp(elapsed), "response_received_at": stamp(elapsed), **identity} for elapsed, outcome in observations]
+        return [{"kind": "run_start", "token_metadata": dict(receipt["frozen_token_metadata"]), **identity}] + [{"kind": "probe", "sequence": i, "outcome": outcome, "elapsed_seconds": elapsed,
+                "timestamp": stamp(elapsed), "request_started_at": stamp(elapsed), "response_received_at": stamp(elapsed), **identity} for i, (elapsed, outcome) in enumerate(observations)] + [{"kind": "run_end", "run_id": run, "status": "completed"}]
     return receipt, phase("before", [(-60, "allowed"), (-30, "allowed")]), [action], phase("after", outcomes)
 
 

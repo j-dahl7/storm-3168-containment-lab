@@ -228,7 +228,7 @@ def storage_request(guard: Guard, method: str, path: str, headers: dict,
 
 
 def wait_for_firewall(guard: Guard, name: str, nonce: str, mode: str, credential: str,
-                      *, sleeper=time.sleep, clock=time.monotonic) -> dict:
+                      *, sleeper=time.sleep, clock=time.monotonic, remaining=lambda: float("inf")) -> dict:
     """Read-only readiness check against the future unique nonce path, max 90s.
 
     A verified not-found response establishes that the request passed the old
@@ -236,7 +236,11 @@ def wait_for_firewall(guard: Guard, name: str, nonce: str, mode: str, credential
     """
     deadline = clock() + 90
     for attempt in range(19):
+        if clock() >= deadline or remaining() <= 0:
+            raise SafetyError("Readiness deadline reached. Observation inconclusive.")
         observed = blob_request(guard, "GET", name, nonce, mode, credential)
+        if clock() >= deadline or remaining() <= 0:
+            raise SafetyError("Late firewall read. Observation inconclusive.")
         code = service_code(observed)
         if observed.status == 404 and code in {"BlobNotFound", "ContainerNotFound", "ResourceNotFound"} and not observed.transport_error:
             return {"readiness": "authorized_not_found", "attempts": attempt + 1}
@@ -244,7 +248,7 @@ def wait_for_firewall(guard: Guard, name: str, nonce: str, mode: str, credential
                     (code == "AuthorizationFailure" or (mode == "shared-key" and code == "KeyBasedAuthenticationNotPermitted")))
         if not retryable or clock() >= deadline or attempt == 18:
             raise SafetyError("Storage firewall readiness unconfirmed; no canary write attempted")
-        sleeper(min(5, max(0, deadline - clock())))
+        sleeper(min(5, max(0, deadline - clock()), max(0, remaining())))
     raise SafetyError("Storage readiness deadline reached")
 
 
@@ -308,7 +312,8 @@ def restore_with_retry(guard: Guard, state: dict, *, sleeper=time.sleep, persist
 
 def prepare(data: dict, guard: Guard, ip: str, mode: str, enable_shared_key: bool,
             hold_seconds: int, state_path: Path, execute: bool, *, sleeper=time.sleep,
-            announce=lambda x: print(json.dumps(x), flush=True), during_hold=None) -> dict:
+            announce=lambda x: print(json.dumps(x), flush=True), during_hold=None,
+            clock=time.monotonic, wall=lambda: datetime.now(timezone.utc)) -> dict:
     if type(hold_seconds) is not int or not 60 <= hold_seconds <= 7800:
         raise SafetyError("Baseline hold must be 60..7800 seconds")
     ip = client_ip(ip)
@@ -342,19 +347,36 @@ def prepare(data: dict, guard: Guard, ip: str, mode: str, enable_shared_key: boo
              "prepared_manifest": str(prepared_manifest_path.relative_to(ROOT)),
              "status": "planned", "preparation_status": "not_completed", "settings_restored": False,
              "created_at": datetime.now(timezone.utc).isoformat()}
+    started = wall()
+    due = started + timedelta(seconds=hold_seconds)
+    stop = clock() + hold_seconds
+
+    def remaining():
+        return min(stop - clock(), (due - wall()).total_seconds())
+
+    def require_budget():
+        if remaining() <= 0:
+            raise SafetyError("Storage hold expired during preparation. Restore immediately.")
+
+    state.update(hold_started_at=started.isoformat(), restoration_due_at=due.isoformat(),
+                 hold_outcome="aborted", restoration_timing="unverified")
     save(state_path, state)  # Write rollback receipt before the first cloud mutation.
     credential = ""
     try:
+        require_budget()
         patch_settings(guard, state["prepared_settings"])
         state["status"] = "network_prepared"
         save(state_path, state)
+        require_budget()
         credential = seed_credential(guard, mode)
-        state["firewall_readiness"] = wait_for_firewall(guard, name, nonce, mode, credential, sleeper=sleeper)
+        state["firewall_readiness"] = wait_for_firewall(guard, name, nonce, mode, credential, sleeper=sleeper, clock=clock, remaining=remaining)
         save(state_path, state)
         if absent:
+            require_budget()
             create_container(guard, container_path, mode, credential)
             state["container_created"] = True
             save(state_path, state)
+        require_budget()
         uploaded = blob_request(guard, "PUT", name, nonce, mode, credential, body)
         if uploaded.transport_error or uploaded.status != 201:
             raise SafetyError("Canary upload failed; no access baseline established")
@@ -366,11 +388,9 @@ def prepare(data: dict, guard: Guard, ip: str, mode: str, enable_shared_key: boo
             raise SafetyError("Canary read/checksum/nonce not verified")
         credential = ""
         save(prepared_manifest_path, modified)
-        hold_started_at = datetime.now(timezone.utc)
+        require_budget()
         state.update(status="ready_for_separate_actor_baseline",
-                     preparation_status="operator_seed_verified_actor_unverified",
-                     hold_started_at=hold_started_at.isoformat(),
-                     restoration_due_at=(hold_started_at + timedelta(seconds=hold_seconds)).isoformat())
+                     preparation_status="operator_seed_verified_actor_unverified")
         save(state_path, state)
         announce({"status": state["status"], "manifest": state["prepared_manifest"],
                   "hold_seconds": hold_seconds, "actor_access_verified": False,
@@ -378,14 +398,16 @@ def prepare(data: dict, guard: Guard, ip: str, mode: str, enable_shared_key: boo
                   "credentials_exported": False, "restore_on_exit": True})
         if during_hold is not None:
             result = during_hold(modified, state)
-            if datetime.now(timezone.utc) >= hold_started_at + timedelta(seconds=hold_seconds):
+            if remaining() <= 0:
                 raise SafetyError("Embedded trial exceeded its declared storage hold; results are incomplete")
+            state["hold_outcome"] = "completed"
             return result
         # Other terminal/process performs the selected frozen-credential trial.
         # This process never refreshes or exports that trial credential.
-        for _ in range(hold_seconds):
-            sleeper(1)
-        return {"status": "hold_completed", "actor_access_verified": False}
+        while (budget := remaining()) > 0:
+            sleeper(min(1, budget))
+        state["hold_outcome"] = "completed" if remaining() >= -1 else "overrun"
+        return {"status": "hold_" + state["hold_outcome"], "actor_access_verified": False}
     finally:
         credential = ""
         try:
@@ -395,7 +417,9 @@ def prepare(data: dict, guard: Guard, ip: str, mode: str, enable_shared_key: boo
             state["status"] = "restored_after_seed" if state["preparation_status"] == "operator_seed_verified_actor_unverified" else "restored_after_incomplete_preparation"
         except BaseException:
             state.update(status="manual_restore_required", settings_restored=False)
-        state["finished_at"] = datetime.now(timezone.utc).isoformat()
+        state["finished_at"] = wall().isoformat()
+        state["restoration_timing"] = ("unverified" if not state["settings_restored"] else
+                                       "late" if remaining() < 0 else "within_budget")
         save(state_path, state)
         if not state["settings_restored"]:
             raise SafetyError("Original settings restoration is unconfirmed; use the saved receipt and reconcile")

@@ -79,7 +79,7 @@ dry-run flag and confirmation are workflow **deployment parameters**.
 Operator sequence, with every resource ID taken from the private manifest:
 
 1. Verify the workflow's tag, identity and configured target via ARM. Verify SAS
-   authentication remains Disabled, the direct caller list is empty and the
+   authentication remains Disabled, the direct caller restriction is exactly `0.0.0.0-0.0.0.0` and the
    workflow state is Disabled.
 2. Separately deploy the explicit bounded responder grant. Re-read the actual
    role and condition, and audit the identity for unintended additional grants.
@@ -169,3 +169,9 @@ identity authorization and timing remain `not_tested` until separately exercised
 References: [secure Consumption triggers](https://learn.microsoft.com/en-us/azure/logic-apps/set-up-security-permissions#disable-shared-access-signature-sas-authentication),
 [ARM Workflow Triggers Run](https://learn.microsoft.com/en-us/rest/api/logic/workflow-triggers/run),
 [managed identity authentication](https://learn.microsoft.com/en-us/azure/logic-apps/authenticate-with-managed-identity).
+
+### Execution window and restoration
+
+The executor starts with a closed window. The controlled operator records a UTC window of at most ten minutes for a single execution. The final workflow guard checks the window after the assignment readback and before the delete step. An expired run must stop. Disable and drain every recorded workflow before restoring access. Keep the old assignment and execution receipts, prove absence, and issue a new assignment ID for the next independent removal trial. Reconcile pending role writes before retrying. Old responder bindings must never be applied to a replacement assignment. Local leases cover one checkout only.
+
+The optional analytic ranks events only inside the configured trial window. Suppression is still enabled to limit alert volume. A suppressed run or uncertain delivery is inconclusive. Retain delayed and out-of-window events in hunting evidence. Preview attribution requires a verified disabled deployment, matching dispatcher principal, reviewed workflow definition and an exact run-version reference.

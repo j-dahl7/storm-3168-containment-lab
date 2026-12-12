@@ -146,7 +146,7 @@ class StorageTrialTests(unittest.TestCase):
                      "get_delegation": lambda guard, token, start, end: delegation(start, end), "parallel_phase": parallel,
                      "full_read": lambda *args: {"verified": checksum_ok}, "respond": Mock(return_value=action)}
             for name, value in mocks.items(): stack.enter_context(patch.object(trial, name, value))
-            stack.enter_context(patch.object(trial.Guard, "ownership")); stack.enter_context(patch.object(trial.Guard, "actor"))
+            stack.enter_context(patch.object(trial.Guard, "ownership")); stack.enter_context(patch.object(trial.Guard, "actor")); stack.enter_context(patch.object(trial.Guard, "credential_operator", return_value="operator-only"))
             failure = None
             try: result = trial.run_cohort(DATA, Mock(m=M), folder, action_name, "8.8.8.8", 300, 20)
             except SafetyError as exc: failure = type(exc).__name__

@@ -65,6 +65,9 @@ class FakeCloud:
                       "condition": pb.expected_condition(m, state)}}
 
     def deploy(self, m, state, *, dry_run):
+        state["execution_window"] = {"notBeforeUtc": "2026-10-05T11:00:00Z", "notAfterUtc": "2026-10-05T11:10:00Z"}
+        for key, value in state["execution_window"].items():
+            self.workflow["properties"]["parameters"][key] = {"value": value}
         self.deployments.append(dry_run)
         self.workflow["properties"]["state"] = "Disabled"
         values = self.workflow["properties"]["parameters"]

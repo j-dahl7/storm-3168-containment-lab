@@ -16,6 +16,8 @@ param targetRoleDefinitionId string
 param targetRoleScope string
 @description('No deletion when true. Changing this never enables the workflow.')
 param dryRun bool = true
+param notBeforeUtc string = '2000-01-01T00:00:00Z'
+param notAfterUtc string = '2000-01-01T00:00:00Z'
 @allowed(['', 'REMOVE_CONFIGURED_LAB_ROLE'])
 param executionConfirmation string = ''
 
@@ -50,6 +52,8 @@ resource workflow 'Microsoft.Logic/workflows@2019-05-01' = if (ownsGroup) {
       targetRoleDefinitionId: { value: targetRoleDefinitionId }
       targetRoleScope: { value: targetRoleScope }
       dryRun: { value: dryRun }
+      notBeforeUtc: { value: notBeforeUtc }
+      notAfterUtc: { value: notAfterUtc }
       executionConfirmation: { value: executionConfirmation }
     }
   }

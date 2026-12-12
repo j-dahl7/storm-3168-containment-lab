@@ -116,11 +116,43 @@ def inventory(guard: Guard) -> dict:
             "transitive_membership_count": len(membership["value"]), "complete": True}
 
 
+def dedicated_members(guard: Guard) -> set[str]:
+    """The only possible member is the dedicated actor, with no parent group."""
+    guard.group()
+    group = guard.m.group["object_id"]
+    actor = guard.m.actor["service_principal_object_id"]
+    expected = None
+    # The expanded read cross-checks direct service-principal visibility.
+    for relationship in ("members", "transitiveMembers", "memberOf", "transitiveMemberOf"):
+        result = guard.checked(guard.read("graph", f"/v1.0/groups/{group}/{relationship}?$select=id"))
+        rows = result.get("value")
+        if not isinstance(rows, list) or "@odata.nextLink" in result or len(rows) > 1:
+            raise SafetyError("Group membership inventory is incomplete or ambiguous")
+        if relationship in {"memberOf", "transitiveMemberOf"}:
+            if rows:
+                raise SafetyError("Dedicated group has a parent")
+            continue
+        if any(not isinstance(row, dict) or row.get("@odata.type") != "#microsoft.graph.servicePrincipal"
+               or str(row.get("id", "")).lower() != actor for row in rows):
+            raise SafetyError("Dedicated group contains an unexpected member")
+        actual = {actor} if rows else set()
+        if expected is not None and actual != expected:
+            raise SafetyError("Direct and transitive membership disagree")
+        expected = actual
+    expanded = guard.checked(guard.read("graph", f"/v1.0/groups/{group}?$select=id&$expand=members($select=id)"))
+    if (str(expanded.get("id", "")).lower() != group or "members@odata.nextLink" in expanded
+            or not isinstance(expanded.get("members"), list) or len(expanded["members"]) != len(expected)
+            or any(str(row.get("id", "")).lower() != actor or row.get("@odata.type") != "#microsoft.graph.servicePrincipal"
+                   for row in expanded["members"])):
+        raise SafetyError("Expanded group membership is ambiguous")
+    return expected
+
+
 def ensure_owned_before_mutation(guard: Guard, *, group: bool = False) -> None:
     guard.ownership()
     guard.actor()
     if group:
-        guard.group()
+        dedicated_members(guard)
 
 
 def write_exact(guard: Guard, service: str, method: str, path: str, payload: dict | None, *, group: bool = False) -> None:
@@ -140,11 +172,46 @@ def write_exact(guard: Guard, service: str, method: str, path: str, payload: dic
         guid(path[len(prefix):-len(expected_suffix)], "role assignment ID")
     elif (service, method, path) not in allowed:
         raise SafetyError("Access write is not an allowed operation")
-    ensure_owned_before_mutation(guard, group=group)
+    ensure_owned_before_mutation(guard)
+    if m.group:
+        members = dedicated_members(guard)
+        if (method == "POST" and members) or (group and method == "PUT" and not members):
+            raise SafetyError("Dedicated group membership changed before the write")
+    require_quiescence(guard)
+    if inventory(guard)["unexpected_potential_writer_paths"]:
+        raise SafetyError("Writer inventory changed before the write")
     response = guard.http.request(method, (ARM if service == "arm" else GRAPH) + path,
                                   {"Authorization": "Bearer " + guard.operator.token(service)}, payload)
     if response.transport_error or not 200 <= response.status < 300:
         raise SafetyError("Access change was not accepted; reconcile recorded state before retrying")
+
+
+def require_quiescence(guard: Guard) -> None:
+    """Require disabled, drained responder workflows before restoring grants."""
+    m = guard.m
+    for name, key in (("responder-state.json", "workflow_id"), ("sentinel-state.json", "dispatcher")):
+        receipt = ROOT / "private" / name
+        if not receipt.exists():
+            continue
+        state = load_json(receipt)
+        rid = state.get(key) if key == "workflow_id" else state.get("resource_ids", {}).get(key)
+        prefix = m.rg_id + "/providers/Microsoft.Logic/workflows/"
+        expected = ("storm3168-responder-" + m.lab_id.replace("-", "")[:8] if key == "workflow_id"
+                    else state.get("dispatcher_name"))
+        if (state.get("lab_id") != m.lab_id or not isinstance(expected, str) or "/" in expected
+                or not expected.startswith("storm3168-") or rid != prefix + expected
+                or state.get("execution_state_unknown")):
+            raise SafetyError("Unverified workflow receipt. Reconcile before restoring grants")
+        workflow = guard.checked(guard.read("arm", rid + "?api-version=2019-05-01"))
+        runs = guard.checked(guard.read("arm", rid + "/runs?api-version=2016-06-01&$top=100"))
+        if (str(workflow.get("id", "")).lower() != rid.lower()
+                or workflow.get("properties", {}).get("state") != "Disabled"
+                or workflow.get("tags", {}).get("storm3168LabId") != m.lab_id
+                or "nextLink" in runs or not isinstance(runs.get("value"), list)
+                or any(row.get("properties", {}).get("status") not in
+                       {"Succeeded", "Failed", "Cancelled", "Aborted", "TimedOut", "Skipped", "Faulted"}
+                       for row in runs["value"])):
+            raise SafetyError("Workflow quiescence is unverified. Do not restore access")
 
 
 def configure(data: dict, guard: Guard, mode: str, *, execute: bool, enable_actor: bool,
@@ -186,21 +253,41 @@ def configure(data: dict, guard: Guard, mode: str, *, execute: bool, enable_acto
     if not execute:
         return plan
 
+    require_quiescence(guard)
+    if any(row.get("write_pending") for row in data["role_assignments"]):
+        raise SafetyError("Reconcile pending role writes before preparing any new grant")
+
     def ensure_role(row: dict | None, principal: str, role: str) -> dict:
+        if row is not None:
+            if verify_assignment(guard, row, allow_absent=True):
+                return row
+            if row.get("write_pending"):
+                raise SafetyError("Reconcile the uncertain previous grant before restoration")
+            data.setdefault("retired_role_assignments", []).append({**row, "absence_observed_at": utc_now()})
+            data["role_assignments"].remove(row)
+            persist(data)
+            row = None
         if row is None:
             row = {"id": m.rg_id + "/providers/Microsoft.Authorization/roleAssignments/" + guid(new_uuid(), "new assignment ID"),
                    "principal_id": principal, "scope": m.rg_id,
                    "role_definition_id": role_definition_id(m, role)}
+            if any(old["id"].lower() == row["id"].lower() for old in
+                   data.get("retired_role_assignments", []) + data["role_assignments"]):
+                raise SafetyError("Refusing to recycle an assignment ID")
+            row["write_pending"] = True
             # Record before PUT. A crash preserves the exact ID for reconciliation.
             data["role_assignments"].append(row)
             persist(data)
         if verify_assignment(guard, row, allow_absent=True):
-            return row
+            raise SafetyError("New assignment ID already exists")
         write_exact(guard, "arm", "PUT", row["id"] + "?api-version=2022-04-01",
                     {"properties": {"roleDefinitionId": row["role_definition_id"], "principalId": principal,
                                     "principalType": "ServicePrincipal" if principal == actor else "Group"}},
                     group=principal == group_id)
         verify_assignment(guard, row)
+        row.pop("write_pending")
+        guard.m = Manifest.from_dict(data)
+        persist(data)
         return row
 
     reader = ensure_role(reader, actor, READER)
@@ -214,6 +301,7 @@ def configure(data: dict, guard: Guard, mode: str, *, execute: bool, enable_acto
             absent = guard.read("arm", opposite_writer["id"] + "?api-version=2022-04-01")
             if absent.transport_error or absent.status != 404:
                 raise SafetyError("Writer removal could not be verified; leave manifest for reconciliation")
+        data.setdefault("retired_role_assignments", []).append({**opposite_writer, "absence_observed_at": utc_now()})
         data["role_assignments"].remove(opposite_writer)
         persist(data)
     if mode == "group":
@@ -318,6 +406,8 @@ def main(argv=None) -> int:
         lease_id = "access-" + str(uuid.uuid4())
         if args.execute:
             begin_trial(data, lease_id, check_settling=False)
+            if load_json(path) != data:
+                raise SafetyError("Manifest changed before the access lease was acquired")
         complete = False
         try:
             if args.execute:

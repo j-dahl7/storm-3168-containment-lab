@@ -133,7 +133,7 @@ class LiveTrialProtocolTests(unittest.TestCase):
                     sleeper=lambda seconds: acquisition_clock.__setitem__(0, acquisition_clock[0] + seconds))
             with patch.object(sys, "argv", argv), patch.object(live_trial, "load_owned", return_value=(manifest_path, manifest)), \
                  patch.object(live_trial, "private_path", side_effect=isolated_private_path), \
-                 patch.object(live_trial, "assert_owned"), patch.object(live_trial, "graph_token", return_value="operator-only"), \
+                 patch.object(live_trial.Guard, "credential_operator", return_value="operator-only"), patch.object(live_trial, "assert_owned"), patch.object(live_trial, "graph_token", return_value="operator-only"), \
                  patch.object(live_trial, "begin_trial"), patch.object(live_trial, "finish_trial") as finished, \
                  patch.object(live_trial, "assert_storage_window", return_value={"valid": True}) as prepared, \
                  patch.object(live_trial, "fresh_readonly_lock", return_value={"lock_id": Manifest.from_dict(manifest).lock_id, "scope": Manifest.from_dict(manifest).storage_id, "expected_level": "ReadOnly", "ownership_notes": "storm3168LabId=" + LAB, "absence_verified": True}) as lock_checks, \

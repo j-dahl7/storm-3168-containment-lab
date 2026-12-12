@@ -69,7 +69,7 @@ class FakeHTTP:
         self.secret_absent = False
         self.existing_lock = None
         self.probe_response = response(200)
-        self.storage_tags = {"purpose": "existing-purpose", "keep": "original-value"}
+        self.storage_tags = {"storm3168LabId": LAB, "purpose": "existing-purpose", "keep": "original-value"}
         self.actor_storage_response = None
         self.rg_reads = 0
         self.break_tag_after = None
@@ -89,20 +89,20 @@ class FakeHTTP:
             bad = self.bad_tag or (self.break_tag_after is not None and self.rg_reads > self.break_tag_after)
             return response(data={"id": m.rg_id, "tags": {"storm3168LabId": "wrong" if bad else LAB}})
         if url.startswith(ARM + m.storage_id + "?") and (headers or {}).get("Authorization") == "Bearer FAKE-OPERATOR-CREDENTIAL":
-            return response(data={"id": m.storage_id, "name": m.storage_account})
+            return response(data={"id": m.storage_id, "name": m.storage_account, "tags": self.storage_tags})
         if url.startswith(ARM + m.storage_id + "?"):
             if self.actor_storage_response is not None:
                 return self.actor_storage_response
             return response(data={"id": m.storage_id, "name": m.storage_account, "tags": self.storage_tags})
         if "/applications/" in url:
             return response(data={"id": APP, "appId": CLIENT, "displayName": "foreign" if self.bad_actor else m.name_prefix,
-                                  "passwordCredentials": [] if self.secret_absent else [{"keyId": SECRET}]})
+                                  "tags": ["storm3168LabId=" + LAB], "passwordCredentials": [] if self.secret_absent else [{"keyId": SECRET}]})
         if "/servicePrincipals/" in url:
-            return response(data={"id": SP, "appId": CLIENT, "displayName": m.name_prefix})
+            return response(data={"id": SP, "appId": CLIENT, "displayName": m.name_prefix, "servicePrincipalType": "Application", "appOwnerOrganizationId": m.tenant_id, "accountEnabled": True})
         if "/groups/" in url:
             if "/members/" in url:
                 return response(data={"id": SP})
-            return response(data={"id": GROUP, "displayName": m.name_prefix + "-access"})
+            return response(data={"id": GROUP, "displayName": m.name_prefix + "-access", "securityEnabled": True, "mailEnabled": False, "groupTypes": [], "description": "storm3168LabId=" + LAB})
         if "/roleAssignments/" in url:
             r = m.role_assignments[0]
             return response(data={"id": r["id"], "properties": {"principalId": APP if self.bad_role else r["principal_id"],
@@ -200,7 +200,7 @@ class AzureCLILauncherTests(unittest.TestCase):
             query = 'Table\n| where Value == "a&b"; $(never)'
             with patch("stormlab.core.shutil.which", return_value=str(launcher)):
                 AzureCLI(Manifest.from_dict(fixture()), SUB, runner=runner)._json(["query", "--analytics-query", query])
-            self.assertEqual(calls[0][0][:3], [str(root / "python.exe"), "-IBm", "azure.cli"])
+            self.assertEqual(calls[0][0][:3], [str((root / "python.exe").resolve()), "-IBm", "azure.cli"])
             self.assertEqual(calls[0][0][3:6], ["query", "--analytics-query", query])
             self.assertIs(calls[0][1]["shell"], False)
 

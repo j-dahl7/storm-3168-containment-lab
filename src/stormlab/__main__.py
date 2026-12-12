@@ -33,6 +33,11 @@ def live_output(path: str | None, root: Path, filename: str) -> Path:
     result = (Path(path) if path else root / filename).resolve()
     if not result.is_relative_to(root.resolve()):
         raise SafetyError("Live evidence output must stay inside the manifest's private/ directory")
+    if result.suffix.lower() != ".jsonl":
+        raise SafetyError("Live receipts require a new JSONL file")
+    result.parent.mkdir(parents=True, exist_ok=True)
+    with result.open("x", encoding="utf-8"):
+        pass
     return result
 
 
@@ -41,6 +46,7 @@ def append_jsonl(path: Path, row: dict) -> None:
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, sort_keys=True, allow_nan=False) + "\n")
         handle.flush()
+        os.fsync(handle.fileno())
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -60,7 +66,8 @@ def write_json(path: Path | None, value: dict) -> None:
     rendered = json.dumps(value, indent=2, sort_keys=True, allow_nan=False)
     if path:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(rendered + "\n", encoding="utf-8")
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(rendered + "\n")
     else:
         print(rendered)
 
@@ -148,6 +155,13 @@ def main(argv: list[str] | None = None) -> int:
             print("Bounded probe finished; review evidence for the specific tested capability.")
         else:
             output = live_output(args.output, root, "actions.jsonl")
+            if args.execute:
+                intent = output.with_suffix(".intent.json")
+                planned = respond(guard, args.action, execute=False, assignment_id=args.role_assignment_id)
+                with intent.open("x", encoding="utf-8") as handle:
+                    json.dump({**planned, "status": "pending_reconciliation"}, handle, allow_nan=False)
+                    handle.flush()
+                    os.fsync(handle.fileno())
             row = respond(guard, args.action, execute=args.execute, confirm_lab_id=args.confirm_lab_id, assignment_id=args.role_assignment_id)
             append_jsonl(output, row)
             print(json.dumps({key: row[key] for key in ("action", "status", "executed")}, sort_keys=True))

@@ -219,12 +219,12 @@ def run_cohort(data: dict, guard: Guard, folder: Path, action: str, ip: str, dur
             receipt.update(prepared_manifest=state["prepared_manifest"], nonce=state["nonce"], checksum=state["sha256"], status="credential_preparation")
             receipt["credential_display_name"] = credential_name
             persist()
-            current_guard.ownership()
-            current_guard.actor()
-            credential_attempted = True
+            current_guard.credential_operator()
             receipt["credential_creation_attempted"] = True
             persist()
-            secret = request("POST", app_url + "/addPassword", graph_token(m.subscription_id),
+            operator_token = current_guard.credential_operator()
+            credential_attempted = True
+            secret = request("POST", app_url + "/addPassword", operator_token,
                              {"passwordCredential": {"displayName": credential_name, "endDateTime": stamp(time.time() + 3600)}})
             credential_id = str(uuid.UUID(secret["keyId"]))
             receipt["credential_key_id"] = credential_id

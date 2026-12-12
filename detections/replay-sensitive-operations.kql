@@ -4,6 +4,8 @@ let ReferenceTime=datetime(2026-10-01T12:00:00Z);
 let LabResourceGroupId = "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab";
 let ActorObjectId = "22222222-2222-4222-8222-222222222222";
 let ConfiguredLabId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+let TrialStart = datetime(2026-10-01T11:00:00Z);
+let TrialEnd = datetime(2026-10-01T13:00:00Z);
 let LabGroup = tolower(trim_end(@"/+", LabResourceGroupId));
 let LabPrefix = strcat(LabGroup, "/");
 let SyntheticInput=datatable(CaseId:string, ExpectedMatch:bool, TimeGenerated:datetime, EventSubmissionTimestamp:datetime, SyntheticIngestedAt:datetime, Caller:string, Claims_d:dynamic, ResourceId:string, _ResourceId:string, OperationNameValue:string, ActivityStatusValue:string, EventDataId:string, CallerIpAddress:string, ActivitySubstatusValue:string, CorrelationId:string, OperationId:string)[
@@ -14,14 +16,14 @@ let SyntheticInput=datatable(CaseId:string, ExpectedMatch:bool, TimeGenerated:da
     "caller-fallback", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-005", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-005",
     "appid-is-not-object-id", false, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "99999999-9999-4999-8999-999999999999", dynamic({"appid":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-006", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-006",
     "failed-lock-delete-hunting-only", false, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Authorization/locks/delete", "Failed", "synthetic-event-007", "192.0.2.10", "Forbidden", "55555555-5555-4555-8555-555555555555", "synthetic-operation-007",
-    "late-arrival-within-lookback", true, datetime(2026-10-01T10:00:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-008", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-008",
+    "late-arrival-within-lookback", false, datetime(2026-10-01T10:00:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-008", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-008",
     "older-than-source-lookback", false, datetime(2026-09-29T10:00:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-009", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-009",
     "case-normalized-scope", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/SUBSCRIPTIONS/11111111-1111-4111-8111-111111111111/RESOURCEGROUPS/RG-STORM3168-LAB/PROVIDERS/MICROSOFT.STORAGE/STORAGEACCOUNTS/STORM3168CANARY", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-010", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-010",
     "ordinary-write-not-sensitive", false, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/write", "Succeeded", "synthetic-event-011", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-011",
     "old-arrival", false, datetime(2026-10-01T11:38:00Z), datetime(2026-10-01T11:39:00Z), datetime(2026-10-01T11:40:00Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-012", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-012",
     "missing-event-id", false, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-013",
     "missing-ingestion-fallback-submission", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(null), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-014", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-014",
-    "duplicate-event-later-ingestion", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:45Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-001", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-001",
+    "duplicate-event-later-ingestion", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:45Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-001", "192.0.2.45", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-001",
     "mint-account-sas", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listAccountSas/action", "Succeeded", "synthetic-event-016", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-016",
     "mint-service-sas", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"http://schemas.microsoft.com/identity/claims/objectidentifier":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listServiceSas/action", "Succeeded", "synthetic-event-017", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-017",
     "short-oid-fallback", true, datetime(2026-10-01T11:58:00Z), datetime(2026-10-01T11:59:00Z), datetime(2026-10-01T11:59:30Z), "22222222-2222-4222-8222-222222222222", dynamic({"oid":"22222222-2222-4222-8222-222222222222"}), "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/rg-storm3168-lab/providers/Microsoft.Storage/storageAccounts/storm3168canary", "", "Microsoft.Storage/storageAccounts/listKeys/action", "Succeeded", "synthetic-event-018", "192.0.2.10", "OK", "55555555-5555-4555-8555-555555555555", "synthetic-operation-018",
@@ -38,6 +40,8 @@ SyntheticInput
 | where CaseId == "sensitive-success"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -73,6 +77,8 @@ SyntheticInput
 | where CaseId == "started-not-terminal"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -108,6 +114,8 @@ SyntheticInput
 | where CaseId == "foreign-actor"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -143,6 +151,8 @@ SyntheticInput
 | where CaseId == "sibling-group-prefix-collision"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -178,6 +188,8 @@ SyntheticInput
 | where CaseId == "caller-fallback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -213,6 +225,8 @@ SyntheticInput
 | where CaseId == "appid-is-not-object-id"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -248,6 +262,8 @@ SyntheticInput
 | where CaseId == "failed-lock-delete-hunting-only"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -283,6 +299,8 @@ SyntheticInput
 | where CaseId == "late-arrival-within-lookback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -311,13 +329,15 @@ SyntheticInput
     ActorObjectId = ActorOid, CallerIpAddress, ResourceId, OperationNameValue,
     ActivityStatusValue, ActivitySubstatusValue, CorrelationId, OperationId, EventDataId
 | summarize ActualPredicate=count() > 0
-| extend CaseId="late-arrival-within-lookback", ExpectedMatch=true
+| extend CaseId="late-arrival-within-lookback", ExpectedMatch=false
 };
 let ReplayCase008=view () {
 SyntheticInput
 | where CaseId == "older-than-source-lookback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -353,6 +373,8 @@ SyntheticInput
 | where CaseId == "case-normalized-scope"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -388,6 +410,8 @@ SyntheticInput
 | where CaseId == "ordinary-write-not-sensitive"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -423,6 +447,8 @@ SyntheticInput
 | where CaseId == "old-arrival"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -458,6 +484,8 @@ SyntheticInput
 | where CaseId == "missing-event-id"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -493,6 +521,8 @@ SyntheticInput
 | where CaseId == "missing-ingestion-fallback-submission"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -528,6 +558,8 @@ SyntheticInput
 | where CaseId == "duplicate-event-later-ingestion"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -563,6 +595,8 @@ SyntheticInput
 | where CaseId == "mint-account-sas"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -598,6 +632,8 @@ SyntheticInput
 | where CaseId == "mint-service-sas"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -633,6 +669,8 @@ SyntheticInput
 | where CaseId == "short-oid-fallback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -668,6 +706,8 @@ SyntheticInput
 | where CaseId == "standard-resource-id-empty-legacy"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -703,6 +743,8 @@ SyntheticInput
 | where CaseId == "legacy-resource-id-fallback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -738,6 +780,8 @@ SyntheticInput
 | where CaseId == "foreign-standard-id-cannot-fallback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -773,6 +817,8 @@ SyntheticInput
 | where CaseId == "standard-id-wins-foreign-legacy"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -808,6 +854,8 @@ SyntheticInput
 | where CaseId == "missing-both-resource-ids"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -843,6 +891,8 @@ SyntheticInput
 | where CaseId == "malformed-standard-id-cannot-fallback"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -878,6 +928,8 @@ SyntheticInput
 | where CaseId == "standard-resource-id-start-not-terminal"
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -908,10 +960,50 @@ SyntheticInput
 | summarize ActualPredicate=count() > 0
 | extend CaseId="standard-resource-id-start-not-terminal", ExpectedMatch=false
 };
+let ReplayDuplicate=view () {
+SyntheticInput
+| where EventDataId == "synthetic-event-001"
+| extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
+| where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
+| extend ActorOid = tolower(coalesce(
+    tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
+    tostring(Claims_d.oid), Caller))
+| where ActorOid == tolower(ActorObjectId)
+| extend NormalizedResourceId = tolower(ResourceId)
+| where NormalizedResourceId == LabGroup or NormalizedResourceId startswith LabPrefix
+| extend ArrivalTime = coalesce(SyntheticIngestedAt, EventSubmissionTimestamp, TimeGenerated),
+    ArrivalClock = case(isnotnull(SyntheticIngestedAt), "workspace_ingestion",
+                        isnotnull(EventSubmissionTimestamp), "provider_submission", "event_time_fallback")
+| where ArrivalTime > (ReferenceTime - 20m) and ArrivalTime <= ReferenceTime
+| where tolower(ActivityStatusValue) in ("success", "succeeded")
+| where tolower(OperationNameValue) in (
+    "microsoft.storage/storageaccounts/listkeys/action",
+    "microsoft.storage/storageaccounts/listaccountsas/action",
+    "microsoft.storage/storageaccounts/listservicesas/action",
+    "microsoft.storage/storageaccounts/regeneratekey/action",
+    "microsoft.storage/storageaccounts/delete",
+    "microsoft.authorization/locks/delete")
+| where isnotempty(EventDataId)
+| summarize arg_max(ArrivalTime, *) by EventDataId
+| extend SignalPriority = case(tolower(OperationNameValue) endswith "/delete", 3,
+                              tolower(OperationNameValue) endswith "/regeneratekey/action", 2, 1)
+| order by SignalPriority desc, TimeGenerated asc, EventDataId asc
+| take 1
+| project TimeGenerated, ProviderEventTime = strcat(format_datetime(TimeGenerated, "yyyy-MM-dd"), "T", format_datetime(TimeGenerated, "HH:mm:ss.fffffff"), "Z"), ArrivalTime, ArrivalClock, EventSubmissionTimestamp, LabId = ConfiguredLabId,
+    ActorObjectId = ActorOid, CallerIpAddress, ResourceId, OperationNameValue,
+    ActivityStatusValue, ActivitySubstatusValue, CorrelationId, OperationId, EventDataId
+| summarize Returned=count(), Winner=take_any(CallerIpAddress), Latest=take_any(ArrivalTime)
+| extend CaseId="__duplicate_selection__", ExpectedMatch=true, ActualPredicate=(Returned == 1 and Winner == "192.0.2.45" and Latest == datetime(2026-10-01T11:59:45Z))
+| project CaseId, ExpectedMatch, ActualPredicate
+};
 let ReplayFullPipeline=view () {
 SyntheticInput
 | extend ResourceId = coalesce(tostring(column_ifexists("_ResourceId", "")), tostring(column_ifexists("ResourceId", "")))
 | where TimeGenerated >= (ReferenceTime - 1d)
+| where TimeGenerated between (TrialStart .. TrialEnd) and TimeGenerated <= ReferenceTime
+| where ReferenceTime between (TrialStart .. TrialEnd)
 | extend ActorOid = tolower(coalesce(
     tostring(Claims_d["http://schemas.microsoft.com/identity/claims/objectidentifier"]),
     tostring(Claims_d.oid), Caller))
@@ -940,7 +1032,7 @@ SyntheticInput
     ActorObjectId = ActorOid, CallerIpAddress, ResourceId, OperationNameValue,
     ActivityStatusValue, ActivitySubstatusValue, CorrelationId, OperationId, EventDataId
 | summarize Returned=count(), Selected=take_any(EventDataId)
-| extend CaseId="__full_pipeline_selection__", ExpectedMatch=true, ActualPredicate=(Returned == 1 and Selected == "synthetic-event-008")
+| extend CaseId="__full_pipeline_selection__", ExpectedMatch=true, ActualPredicate=(Returned == 1 and Selected == "synthetic-event-001")
 | project CaseId, ExpectedMatch, ActualPredicate
 };
 union
@@ -969,5 +1061,6 @@ ReplayCase021,
 ReplayCase022,
 ReplayCase023,
 ReplayCase024,
+ReplayDuplicate,
 ReplayFullPipeline
 | project CaseId, ExpectedMatch, ActualPredicate, MatchesExpectation=(ActualPredicate == ExpectedMatch)
