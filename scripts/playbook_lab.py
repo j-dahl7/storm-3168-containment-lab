@@ -7,7 +7,7 @@ uncertain cleanup is recorded for explicit reconciliation, never called stopped.
 from __future__ import annotations
 import argparse
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
 import math
 import re
@@ -178,6 +178,11 @@ def check_workflow(m: dict, state: dict, http: HTTP, operator: AzureCLI, *,
     if require_trigger_restrictions and (controls.get("sasAuthenticationPolicy", {}).get("state") != "Disabled"
             or controls.get("allowedCallerIpAddresses") != [{"addressRange": "0.0.0.0-0.0.0.0"}]):
         raise RuntimeError("Workflow trigger restrictions are not verified")
+    if dry_run is False:
+        bounds = state.get("execution_window", {})
+        if (set(bounds) != {"notBeforeUtc", "notAfterUtc"} or
+                any(p.get(k, {}).get("value") != v for k, v in bounds.items())):
+            raise RuntimeError("Responder execution window is not verified")
     if dry_run is not None:
         if p.get("dryRun", {}).get("value") is not dry_run or p.get("executionConfirmation", {}).get("value") != ("" if dry_run else CONFIRMATION):
             raise RuntimeError("Workflow execution mode or confirmation drift")
@@ -508,6 +513,9 @@ def disable_restore(m: dict, state: dict, state_path, http: HTTP, operator: Azur
 def deploy(m: dict, state: dict, *, dry_run: bool) -> dict:
     assert_owned(m, m["subscription_id"])
     a = state["assignment"]
+    start = datetime.now(timezone.utc)
+    state["execution_window"] = {"notBeforeUtc": start.isoformat(),
+                                 "notAfterUtc": (start + timedelta(minutes=10 if not dry_run else 0)).isoformat()}
     result = az("deployment", "group", "create", "--subscription", m["subscription_id"],
                 "--resource-group", m["resource_group"], "--name", "storm3168-responder",
                 "--template-file", str(ROOT / "playbooks" / "main.bicep"), "--parameters",
@@ -516,6 +524,7 @@ def deploy(m: dict, state: dict, *, dry_run: bool) -> dict:
                 "actorObjectId=" + m["actor"]["service_principal_object_id"],
                 "targetRoleAssignmentId=" + a["id"], "targetRoleDefinitionId=" + a["role_definition_id"],
                 "targetRoleScope=" + a["scope"], "dryRun=" + str(dry_run).lower(),
+                *[k + "=" + v for k, v in state["execution_window"].items()],
                 "executionConfirmation=" + ("" if dry_run else CONFIRMATION))
     return result.get("properties", {}).get("outputs", {})
 

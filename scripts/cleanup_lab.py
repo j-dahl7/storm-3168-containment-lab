@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from stormlab.core import ARM, GRAPH, AzureCLI, HTTP, Manifest, Response, SafetyError, guid, load_json, utc_now
 from stormlab.__main__ import private_root
 from activity_export import ActivityExport, remove_recorded_export, validate_state as validate_export_state
-from trial_state import assert_idle
+from trial_state import begin_trial, finish_trial
+import uuid
 
 
 VERSIONS = {"workflow": "2019-05-01", "assignment": "2022-04-01",
@@ -434,8 +435,27 @@ def main() -> int:
     args = parser.parse_args()
     if args.execute and (not args.subscription or not args.confirm_lab_id):
         parser.error("--execute requires --subscription and --confirm-lab-id")
+    if not args.execute:
+        return run_cleanup(args)
+    identity = load_json(args.manifest)
+    private_root(args.manifest)
+    lease = "cleanup-" + str(uuid.uuid4())
+    begin_trial(identity, lease, check_settling=False)
+    complete = False
+    try:
+        result = run_cleanup(args, identity)
+        complete = True
+        return result
+    finally:
+        finish_trial(identity, lease, cleanup_confirmed=complete,
+                     outcome="cleanup_completed" if complete else "cleanup_reconciliation_required")
+
+
+def run_cleanup(args, identity=None) -> int:
     m, state, private = load_inputs(args.manifest)
     data = load_json(args.manifest)
+    if identity is not None and (identity != data or m != Manifest.from_dict(identity)):
+        raise SafetyError("Manifest changed while acquiring the cleanup lease")
     export_path = private / "activity-export-state.json"
     if export_path.resolve() != export_path:
         raise SafetyError("Activity export receipt must be a regular same-checkout private path")
@@ -448,7 +468,9 @@ def main() -> int:
                                confirm_storage_name=args.confirm_storage_name, acknowledge_data_loss=args.acknowledge_data_loss,
                                export_state=export_state)
     if args.execute:
-        assert_idle(data, check_settling=False)
+        if load_inputs(args.manifest) != (m, state, private) or load_json(args.manifest) != data or (
+                load_json(export_path) if export_path.exists() else None) != export_state:
+            raise SafetyError("Cleanup target set changed under the lease")
         report_path = private / "cleanup-state.json"
         cleanup = Cleanup(m, targets, HTTP(), AzureCLI(m, args.subscription), persist=lambda value: write_report(report_path, value),
                           manifest_data=data, export_state=export_state,

@@ -37,7 +37,7 @@ def main():
     rows = result_rows(raw)
     fixture = json.loads((ROOT / "fixtures" / "azureactivity.synthetic.json").read_text(encoding="utf-8"))
     expected_ids = {event["CaseId"] for event in fixture["events"]}
-    expected_ids.add("__full_pipeline_selection__")
+    expected_ids.update({"__full_pipeline_selection__", "__duplicate_selection__"})
     passed = len(rows) == len(expected_ids) and {row.get("CaseId") for row in rows} == expected_ids and all(row.get("MatchesExpectation") in (True, "true", "True", 1) for row in rows)
     result = {"schema_version": 1, "evidence_type": "service_executed_synthetic_query", "synthetic": True,
               "provider_event_ingestion_tested": False, "containment_tested": False,

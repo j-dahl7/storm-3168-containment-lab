@@ -46,6 +46,7 @@ class Connection:
     def close(self): self.closed = True
 
 
+@patch.dict("os.environ", {"STORMLAB_ADDRESS_FAMILY": "system"})
 class DirectTransportTests(unittest.TestCase):
     def test_default_uses_direct_tls_with_system_trust_and_hostname_check(self):
         connection = Connection(Reply(payload=b'{"ok":true}', headers={"X-MS-Request-Id": "synthetic"}))

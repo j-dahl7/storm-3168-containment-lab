@@ -5,7 +5,7 @@ It is not an Azure runtime validator and does not prove live containment.
 Run: python playbooks/test_workflow.py
 """
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
 from pathlib import Path
 import re
@@ -82,6 +82,8 @@ class Expression:
                 'ticks': lambda value: int((datetime.fromisoformat(value.replace('Z', '+00:00')) - datetime(1, 1, 1, tzinfo=timezone.utc)).total_seconds() * 10_000_000),
                 'greater': lambda a, b: a > b,
                 'greaterOrEquals': lambda a, b: a >= b,
+                'less': lambda a, b: a < b,
+                'addMinutes': lambda stamp, n: (datetime.fromisoformat(stamp.replace('Z', '+00:00')) + timedelta(minutes=n)).isoformat(),
                 'lessOrEquals': lambda a, b: a <= b,
                 'sub': lambda a, b: a - b,
             }
@@ -189,6 +191,7 @@ def fixture(execute=False):
     return {
         'parameters': {'expectedSubscriptionId': sub, 'labId': lab, 'resourceGroupId': group, 'actorObjectId': actor,
                        'targetRoleAssignmentId': assignment, 'targetRoleDefinitionId': role, 'targetRoleScope': group,
+                       'notBeforeUtc': '2026-10-05T11:59:00Z', 'notAfterUtc': '2026-10-05T12:09:00Z',
                        'dryRun': not execute, 'executionConfirmation': 'REMOVE_CONFIGURED_LAB_ROLE' if execute else ''},
         'workflow': {'id': group + '/providers/Microsoft.Logic/workflows/fixture-response', 'run': {'name': 'fixture-run'}},
         'replies': {'Read_group': copy.deepcopy(group_reply), 'Read_group_again': copy.deepcopy(group_reply),
@@ -215,6 +218,15 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertEqual(deletes, ['https://management.azure.com' + context['parameters']['targetRoleAssignmentId'] + '?api-version=2022-04-01'])
         self.assertEqual(run.result, 'Succeeded')
         self.assertEqual(run.composed[-1]['status'], 'role_assignment_removed_access_unverified')
+
+    def test_outside_execution_window_cannot_mutate(self):
+        for now in ('2026-10-05T11:58:59Z', '2026-10-05T12:09:00Z'):
+            context = fixture(True)
+            context['now'] = now
+            self.assertEqual(self.assert_no_delete(context).result, 'Failed')
+        context = fixture(True)
+        context['parameters']['notAfterUtc'] = '2026-10-05T12:09:01Z'
+        self.assertEqual(self.assert_no_delete(context).result, 'Failed')
 
     def test_confirmation_cannot_be_omitted(self):
         context = fixture(True)

@@ -38,6 +38,14 @@ class AccessHTTP(FakeHTTP):
             rid = url.removeprefix(ARM).split("?", 1)[0]
             name = "Reader" if rid.endswith(access.READER) else "Storage Blob Data Reader" if rid.endswith(access.DATA_READER) else "Storage Account Contributor"
             return response(data={"id": rid, "properties": {"roleName": name}})
+        if f"/groups/{GROUP}" in url:
+            rows = [{"id": SP, "@odata.type": "#microsoft.graph.servicePrincipal"}] if self.member else []
+            if "$expand=members" in url:
+                return response(data={"id": GROUP, "members": rows})
+            if "/members?" in url or "/transitiveMembers?" in url:
+                return response(data={"value": rows})
+            if "/memberOf?" in url or "/transitiveMemberOf?" in url:
+                return response(data={"value": []})
         if "/transitiveMemberOf?" in url:
             self.calls.append((method, url, headers or {}, body))
             result = {"value": [{"id": GROUP}] if self.member else []}
@@ -74,7 +82,7 @@ class AccessHTTP(FakeHTTP):
         if "/members/" in url:
             self.calls.append((method, url, headers or {}, body))
             return response(data={"id": SP}) if self.member else response(404)
-        if f"/servicePrincipals/{SP}" in url and (method == "PATCH" or "accountEnabled" in url):
+        if f"/servicePrincipals/{SP}" in url and (method == "PATCH" or "accountEnabled" in url and "displayName" not in url):
             self.calls.append((method, url, headers or {}, body))
             if method == "PATCH":
                 self.enabled = body["accountEnabled"]

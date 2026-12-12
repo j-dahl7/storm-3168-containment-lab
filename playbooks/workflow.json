@@ -27,6 +27,8 @@
       "type": "Bool",
       "defaultValue": true
     },
+    "notBeforeUtc": { "type": "String", "defaultValue": "2000-01-01T00:00:00Z" },
+    "notAfterUtc": { "type": "String", "defaultValue": "2000-01-01T00:00:00Z" },
     "executionConfirmation": {
       "type": "String",
       "defaultValue": ""
@@ -479,6 +481,13 @@
         ]
       }
     },
+    "Check_execution_window": {
+      "type": "If",
+      "expression": "@and(greaterOrEquals(ticks(utcNow()),ticks(parameters('notBeforeUtc'))),less(ticks(utcNow()),ticks(parameters('notAfterUtc'))),lessOrEquals(ticks(parameters('notAfterUtc')),ticks(addMinutes(parameters('notBeforeUtc'),10))))",
+      "actions": { "Within_window": { "type": "Compose", "inputs": "authorized" } },
+      "else": { "actions": { "Expired": { "type": "Terminate", "inputs": { "runStatus": "Failed", "runError": { "code": "OutsideWindow", "message": "Execution window is closed. No deletion was attempted." } } } } },
+      "runAfter": { "Recheck_assignment": ["Succeeded"] }
+    },
     "Delete_configured_assignment": {
       "type": "Http",
       "inputs": {
@@ -501,7 +510,7 @@
         }
       },
       "runAfter": {
-        "Recheck_assignment": [
+        "Check_execution_window": [
           "Succeeded"
         ]
       }

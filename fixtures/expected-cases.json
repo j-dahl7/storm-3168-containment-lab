@@ -6,7 +6,6 @@
   "expected_unique_event_ids": [
     "synthetic-event-001",
     "synthetic-event-005",
-    "synthetic-event-008",
     "synthetic-event-010",
     "synthetic-event-014",
     "synthetic-event-016",
@@ -23,7 +22,8 @@
     "ExpectedMatch is the expected predicate result before event-ID deduplication; not a measured provider response.",
     "The automation candidate is successful-only and finally selects one priority event. This fixture checks eligibility before candidate selection; denied events remain hunting-only.",
     "The generated replay evaluates the complete current production pipeline per fixture and across the full batch; only the table and clock sources are substituted.",
-    "_ResourceId is authoritative when nonempty; legacy ResourceId is only a fallback. A foreign or malformed standard ID cannot match through a legacy canary ID."
+    "_ResourceId is authoritative when nonempty; legacy ResourceId is only a fallback. A foreign or malformed standard ID cannot match through a legacy canary ID.",
+    "Synthetic trial is 11:00–13:00 UTC. Delayed event 008 remains hunting-only. The later arrival of 001 must win deduplication."
   ],
-  "expected_selected_event_id": "synthetic-event-008"
+  "expected_selected_event_id": "synthetic-event-001"
 }

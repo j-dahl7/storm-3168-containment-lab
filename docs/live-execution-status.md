@@ -73,3 +73,9 @@ response. All six nonce/checksum baselines must pass first. A guarded executor
 adapter preserves the fixed token and separately records actual workflow-action
 times and its unobserved controller interval. Neither new adapter is a live result
 until its own provider evidence is accepted.
+
+### Synthetic replay history
+
+The 2026-10-05 record covers successive 15-row and 18-case checks. The 18-case revision includes a batch check. The 2026-10-06 record reports 25 cases plus one batch. Historical service receipts with submitted query hashes were unavailable for this review. The earlier 25-case replay in source revision `7a682c4` has LF-normalized SHA-256 `4dcb0d7f0fb12e2e8be1f987120cb849805bde4c7137a8699e71c3b0823f8194`. That local hash alone cannot identify what a service executed.
+
+The current offline revision checks 25 individual cases, the full batch and duplicate value selection. Its LF-normalized replay SHA-256 is `8ad06bc6addd415dd95aa08a35afa368ed702840d6df1028c89295b5c3bbbc67`. No Kusto execution or native delivery is claimed for this revision. Current measurements remain subject to the separate [live execution record](../docs/live-execution-status.md). No new response series has been accepted.

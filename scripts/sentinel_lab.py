@@ -135,6 +135,15 @@ class NativeLab:
                 raise SafetyError("Native resource lab tag mismatch")
         dispatcher = found["dispatcher"]
         identity, p = dispatcher.get("identity", {}), dispatcher.get("properties", {})
+        source = "playbooks/sentinel-dispatcher.workflow.json"
+        if (hashlib.sha256((ROOT / source).read_bytes()).hexdigest() != self.state["source_hashes"].get(source)
+                or p.get("definition") != load_json(ROOT / source)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,150}", str(p.get("version", "")))):
+            raise SafetyError("Dispatcher definition or workflow version is unknown")
+        if disabled:
+            self.state["verified_dispatcher_version"] = p["version"]
+        elif self.state.get("verified_dispatcher_version") != p["version"]:
+            raise SafetyError("Dispatcher revision changed after deployment")
         if identity.get("type") != "SystemAssigned" or str(identity.get("tenantId", "")).lower() != self.m.tenant_id:
             raise SafetyError("Dispatcher identity type/tenant mismatch")
         object_id = guid(identity.get("principalId"), "dispatcher object ID")
@@ -153,6 +162,8 @@ class NativeLab:
         rule = found["analytic"].get("properties", {})
         body = load_json(ROOT / "detections" / "sentinel-rule.arm.json")["variables"]["queryBody"]
         bindings = [f'let LabResourceGroupId = "{self.m.rg_id}";', f'let ActorObjectId = "{self.m.actor["service_principal_object_id"]}";', f'let ConfiguredLabId = "{self.m.lab_id}";']
+        bindings += [f'let TrialStart = datetime({self.state["not_before_utc"]});',
+                     f'let TrialEnd = datetime({self.state["not_after_utc"]});']
         if not rule.get("query", "").endswith(body) or any(binding not in rule["query"] for binding in bindings) or (disabled and rule.get("enabled") is not False):
             raise SafetyError("Analytic query binding or disabled state mismatch")
         binding = found["automation"].get("properties", {})
@@ -184,7 +195,7 @@ class NativeLab:
         common = {"expectedSubscriptionId": self.m.subscription_id, "labId": self.m.lab_id, "workspaceName": self.m.workspace_name}
         assignment = self.state["assignment"]
         definitions = [
-            ("analytic", ROOT / "detections/sentinel-rule.arm.json", {"workspaceName": self.m.workspace_name, "labResourceGroupId": self.m.rg_id, "actorObjectId": self.m.actor["service_principal_object_id"], "labId": self.m.lab_id, "ruleId": self.state["ids"]["rule"], "enableRule": False}),
+            ("analytic", ROOT / "detections/sentinel-rule.arm.json", {"workspaceName": self.m.workspace_name, "labResourceGroupId": self.m.rg_id, "actorObjectId": self.m.actor["service_principal_object_id"], "labId": self.m.lab_id, "ruleId": self.state["ids"]["rule"], "notBeforeUtc": self.state["not_before_utc"], "notAfterUtc": self.state["not_after_utc"], "enableRule": False}),
             ("dispatcher", ROOT / "playbooks/sentinel-dispatcher.bicep", {**common, "location": self.m.location, "analyticRuleId": self.state["ids"]["rule"], "dispatcherName": self.state["dispatcher_name"], "connectionName": self.state["connection_name"], "executorName": self.state["executor_id"].rsplit("/", 1)[-1], "actorObjectId": self.m.actor["service_principal_object_id"], "targetRoleAssignmentId": assignment["id"], "targetRoleDefinitionId": assignment["role_definition_id"], "targetRoleScope": assignment["scope"], "notBeforeUtc": self.state["not_before_utc"], "notAfterUtc": self.state["not_after_utc"], "dispatchEnabled": False, "expectedExecutorDryRun": True, "dispatchConfirmation": ""}),
             ("automation", ROOT / "playbooks/sentinel-automation.bicep", {**common, "analyticRuleId": self.state["ids"]["rule"], "dispatcherName": self.state["dispatcher_name"], "automationRuleId": self.state["ids"]["automation"], "expiresAtUtc": self.state["not_after_utc"], "enableAutomationRule": False})]
         for name, template, params in definitions:
@@ -200,8 +211,12 @@ class NativeLab:
         persist(self.state)
 
     def accept_preview(self, incident_uuid, run_name):
+        if (self.state.get("stage") != "components_deployed_disabled_verified"
+                or not self.state.get("dispatcher_object_id") or not self.state.get("verified_dispatcher_version")):
+            raise SafetyError("No verified deployment receipt. Preview attribution unknown")
         self.preflight()  # Executor remains Disabled/dry-run for this acceptance.
-        self.verify_components(disabled=False)
+        if self.verify_components(disabled=False) != self.state["dispatcher_object_id"]:
+            raise SafetyError("Preview dispatcher identity differs from deployment")
         incident_uuid = guid(incident_uuid, "incident UUID")
         if not isinstance(run_name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", run_name):
             raise SafetyError("Exact dispatcher run name required")
@@ -213,6 +228,9 @@ class NativeLab:
         run_id = resources(self.m, self.state)["dispatcher"][0] + "/runs/" + run_name
         run = self.object(run_id, "2016-06-01")
         p = run.get("properties", {})
+        expected_revision = resources(self.m, self.state)["dispatcher"][0] + "/versions/" + self.state["verified_dispatcher_version"]
+        if str(p.get("workflow", {}).get("id", "")).lower() != expected_revision.lower():
+            raise SafetyError("Run workflow version unknown or different from the deployment receipt")
         output = p.get("outputs", {})
         expected = {"incidentId": rid, "providerEventId": validated["event_id"], "dispatchMode": "preview_only"}
         if str(run.get("id", "")).lower() != run_id.lower() or p.get("status") != "Succeeded" or p.get("trigger", {}).get("name") != "Microsoft_Sentinel_incident":

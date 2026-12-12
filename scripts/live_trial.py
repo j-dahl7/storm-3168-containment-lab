@@ -26,7 +26,7 @@ import uuid
 from lab_support import ROOT, assert_context, assert_owned, az, guid, load_owned, private_path, save
 
 sys.path.insert(0, str(ROOT / "src"))
-from stormlab.core import Manifest, SafetyError, response_target, summarize_trial, validate_actor_token, configured_address_family
+from stormlab.core import AzureCLI, Guard, HTTP, Manifest, SafetyError, response_target, summarize_trial, validate_actor_token, configured_address_family
 from trial_state import begin_trial, finish_trial
 from storage_baseline import assert_storage_window
 import manual_executor_trial
@@ -228,14 +228,7 @@ def main() -> int:
                         cleanup_policy="lock retained; separate explicit lock-remove required", interpretation="control_plane_prevention_only")
         print(json.dumps(plan))
         return 0
-    operator_token = graph_token(args.subscription)
     app_url = "https://graph.microsoft.com/v1.0/applications/" + app_id
-    application = request("GET", app_url, operator_token)
-    if application.get("appId") != client_id or not application.get("displayName", "").startswith("storm3168-" + manifest["lab_id"]):
-        raise RuntimeError("Application ownership mismatch")
-    service_principal = request("GET", "https://graph.microsoft.com/v1.0/servicePrincipals/" + actor["service_principal_object_id"], operator_token)
-    if service_principal.get("appId") != client_id or service_principal.get("accountEnabled") is not True:
-        raise RuntimeError("Canary service principal is mismatched or disabled; restore it explicitly before a new run")
     run_id = str(uuid.uuid4())
     run_dir = private_path(str(ROOT / "private" / "runs" / run_id))
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -277,7 +270,6 @@ def main() -> int:
                                       "lock_removal": "not_automatic; explicit harness lock-remove after trial"}
             save(run_dir / "trial.json", metadata)
         assert_owned(manifest, args.subscription)
-        credential_attempted = True
         metadata["credential_creation_attempted"] = True
         metadata["credential_display_name"] = credential_name
         save(run_dir / "trial.json", metadata)
@@ -286,6 +278,8 @@ def main() -> int:
         secret_expires = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
         metadata.update(temporary_credential_ttl_seconds=10800, temporary_credential_expires_at=secret_expires)
         save(run_dir / "trial.json", metadata)
+        operator_token = Guard(model, HTTP(), AzureCLI(model, args.subscription)).credential_operator()
+        credential_attempted = True
         credential = request("POST", app_url + "/addPassword", operator_token,
                              {"passwordCredential": {"displayName": credential_name,
                              "endDateTime": secret_expires}})
@@ -351,7 +345,7 @@ def main() -> int:
                     receipts = read_rows(action_path)
                     if len(receipts) != 1 or receipts[0].get("action") != canonical_action:
                         raise RuntimeError("Expected one exact action receipt")
-                    metadata["action_receipt"] = {key: receipts[0].get(key) for key in ["action", "status", "http_status", "postcondition_verified", "request_started_at", "acknowledged_at", "target", "mutation_acknowledged", "postcondition_readback"]}
+                    metadata["action_receipt"] = {key: receipts[0].get(key) for key in ["action", "status", "http_status", "postcondition_verified", "request_started_at", "acknowledged_at", "target", "mutation_acknowledged", "response_received_at", "readback_at", "postcondition_readback"]}
                     if args.action == "manual-executor":
                         metadata["executor_receipt"] = receipts[0].get("executor", {})
                         metadata["action_clock_source"] = receipts[0].get("executor_action", {}).get("clock_source", "unverified")

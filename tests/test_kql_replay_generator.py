@@ -13,7 +13,7 @@ from render_kql_replay import build
 
 def replay_case_count():
     fixture = json.loads((ROOT / "fixtures/azureactivity.synthetic.json").read_text(encoding="utf-8"))
-    return len(fixture["events"]) + 1
+    return len(fixture["events"]) + 2
 
 
 class ReplayGeneratorTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class ReplayGeneratorTests(unittest.TestCase):
         self.assertEqual(len(names), replay_case_count())
         self.assertEqual(len(set(names)), replay_case_count())
         for name in names:
-            self.assertRegex(name, r"^Replay(?:Case\d{3}|FullPipeline)$")
+            self.assertRegex(name, r"^Replay(?:Case\d{3}|Duplicate|FullPipeline)$")
             self.assertIn("let " + name + "=view () {\n", query)
         self.assertNotIn("Evaluate", query)
         self.assertNotIn("| invoke", query)

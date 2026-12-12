@@ -46,6 +46,7 @@ def activity_row():
             "HTTPRequest": "Authorization: Bearer MUST_NOT_BE_WRITTEN"}
 
 
+@patch.dict("os.environ", {"STORMLAB_ADDRESS_FAMILY": "system"})
 class TelemetryTests(unittest.TestCase):
     def test_ipv4_workspace_get_keeps_exact_id_tag_and_fresh_customer_id(self):
         resource = {"id": telemetry.workspace_id(M), "tags": {"storm3168LabId": LAB}, "properties": {"customerId": CUSTOMER}}
@@ -222,6 +223,7 @@ class TelemetryTests(unittest.TestCase):
         resolver.assert_not_called()
 
 
+@patch.dict("os.environ", {"STORMLAB_ADDRESS_FAMILY": "system"})
 class RecoveryCheckTests(unittest.TestCase):
     def test_absent_account_does_not_claim_recoverability(self):
         now = datetime(2026, 10, 5, tzinfo=timezone.utc)

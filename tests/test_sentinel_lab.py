@@ -36,7 +36,7 @@ class NativeTests(unittest.TestCase):
         return Response(200 if self.existing else 404)
 
     def acceptance_fixture(self):
-        self.state.update(not_before_utc="2026-10-05T11:00:00+00:00", not_after_utc="2026-10-05T13:00:00+00:00")
+        self.state.update(stage="components_deployed_disabled_verified", dispatcher_object_id=MI, verified_dispatcher_version="v1", not_before_utc="2026-10-05T11:00:00+00:00", not_after_utc="2026-10-05T13:00:00+00:00")
         refs = sl.resources(self.m, self.state)
         incident_id = sl.workspace_id(self.m) + "/providers/Microsoft.SecurityInsights/incidents/" + INCIDENT
         details = {"LabId": [self.m.lab_id], "ActorObjectId": [self.m.actor["service_principal_object_id"]], "ResourceId": [self.m.storage_id], "ProviderEventId": [EVENT], "ProviderEventTime": ["2026-10-05T11:30:00Z"]}
@@ -45,6 +45,7 @@ class NativeTests(unittest.TestCase):
         run_id = refs["dispatcher"][0] + "/runs/native-run"
         outputs = {"incidentId": incident_id, "providerEventId": EVENT, "providerEventTime": "2026-10-05T11:30:00Z", "dispatchMode": "preview_only"}
         run = {"id": run_id, "properties": {"status": "Succeeded", "trigger": {"name": "Microsoft_Sentinel_incident"}, "startTime": "2026-10-05T11:40:01Z", "endTime": "2026-10-05T11:40:02Z", "outputs": {k: {"type": "String", "value": v} for k, v in outputs.items()}}}
+        run["properties"]["workflow"] = {"id": refs["dispatcher"][0] + "/versions/v1"}
         return {incident_id: incident, incident_id + "/alerts": alerts, run_id: run}, run
 
     def test_plan_has_fresh_bound_ids_and_cross_scope_state_rejected(self):
@@ -93,9 +94,14 @@ class NativeTests(unittest.TestCase):
                 self.worker.deploy(lambda _: None)
         az.assert_not_called()
 
+    def test_unverified_preview_cannot_be_attributed(self):
+        with self.assertRaises(SafetyError):
+            self.worker.accept_preview(INCIDENT, 'native-run')
+        self.assertEqual(self.calls, [])
+
     def test_preview_acceptance_requires_exact_incident_event_and_native_trigger(self):
         data, run = self.acceptance_fixture()
-        with patch.object(self.worker, 'preflight'), patch.object(self.worker, 'verify_components'), patch.object(self.worker, 'object', side_effect=lambda rid, version, **kw: data[rid]):
+        with patch.object(self.worker, 'preflight'), patch.object(self.worker, 'verify_components', return_value=MI), patch.object(self.worker, 'object', side_effect=lambda rid, version, **kw: data[rid]):
             result = self.worker.accept_preview(INCIDENT, 'native-run')
         self.assertEqual(result['status'], 'preview_correlated')
         self.assertFalse(result['executor_invoked'])
@@ -109,7 +115,7 @@ class NativeTests(unittest.TestCase):
                        lambda r: r['properties']['outputs']['providerEventTime'].update(value='2026-10-05T11:31:00Z')):
             data, run = self.acceptance_fixture()
             change(run)
-            with patch.object(self.worker, 'preflight'), patch.object(self.worker, 'verify_components'), patch.object(self.worker, 'object', side_effect=lambda rid, version, **kw: data[rid]):
+            with patch.object(self.worker, 'preflight'), patch.object(self.worker, 'verify_components', return_value=MI), patch.object(self.worker, 'object', side_effect=lambda rid, version, **kw: data[rid]):
                 with self.assertRaises(SafetyError):
                     self.worker.accept_preview(INCIDENT, 'native-run')
 

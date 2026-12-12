@@ -51,7 +51,11 @@ Read the protocol first. Azure CLI must be signed in to the intended tenant. Use
 
 ```powershell
 python scripts/setup_lab.py --subscription SUBSCRIPTION_UUID --budget-usd 10 --enable-sentinel
-# After reviewing the printed plan:
+```
+
+Review the plan, identities, subscription and budget before execution.
+
+```powershell
 python scripts/setup_lab.py --subscription SUBSCRIPTION_UUID --budget-usd 10 --enable-sentinel --execute
 python -m stormlab preflight --manifest private/manifest.json --subscription SUBSCRIPTION_UUID
 ```
@@ -70,7 +74,17 @@ Prepare the exact direct/group access path before each independent trial. Retain
 
 ```powershell
 python scripts/configure_access.py --manifest private/manifest.json --subscription SUBSCRIPTION_UUID --confirm-lab-id LAB_UUID --mode direct
+```
+
+Review the inventory. Stop if ownership, group membership or earlier writes are unresolved.
+
+```powershell
 python scripts/configure_access.py --manifest private/manifest.json --subscription SUBSCRIPTION_UUID --confirm-lab-id LAB_UUID --mode direct --execute
+```
+
+Wait at least 600 seconds and check `ready_after_epoch` in `private/access-state.json`. A completed wait alone cannot establish access. Run an independent no-action baseline and verify the intended capability and the unaffected control before a response trial. Use a fresh evidence path for each command. Existing outputs are protected from overwrite.
+
+```powershell
 python scripts/live_trial.py --manifest private/manifest.json --subscription SUBSCRIPTION_UUID --confirm-lab-id LAB_UUID --action none --duration 60 --execute
 ```
 

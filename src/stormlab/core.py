@@ -119,7 +119,7 @@ class Manifest:
     @classmethod
     def from_dict(cls, value: dict) -> "Manifest":
         required = {"schema_version", "tenant_id", "subscription_id", "resource_group", "lab_id", "location", "storage_account", "workspace_name", "role_assignments"}
-        d = strict_keys(value, required, {"actor", "group", "owned_secret_key_id", "blob", "stages", "budget_target_usd", "evidence_status", "sentinel_enabled"}, "manifest")
+        d = strict_keys(value, required, {"actor", "group", "owned_secret_key_id", "blob", "stages", "budget_target_usd", "evidence_status", "sentinel_enabled", "retired_role_assignments"}, "manifest")
         if type(d["schema_version"]) is not int or d["schema_version"] != 1:
             raise SafetyError("Only schema_version 1 is supported")
         if "budget_target_usd" in d and (type(d["budget_target_usd"]) not in {int, float} or not 0 < d["budget_target_usd"] <= 10):
@@ -151,8 +151,21 @@ class Manifest:
             allowed_principals.add(actor["service_principal_object_id"])
         if group:
             allowed_principals.add(group["object_id"])
+        retired = d.get("retired_role_assignments", [])
+        if not isinstance(retired, list):
+            raise SafetyError("Retired role receipts must be a list")
+        retired_ids = set()
+        for old in retired:
+            if not isinstance(old, dict) or not isinstance(old.get("id"), str):
+                raise SafetyError("Invalid retired grant reference")
+            evidence_time(old.get("absence_observed_at"))
+            retired_ids.add(old["id"].lower())
         for row in d["role_assignments"]:
-            row = dict(strict_keys(row, {"id", "principal_id", "scope", "role_definition_id"}, set(), "role assignment"))
+            row = dict(strict_keys(row, {"id", "principal_id", "scope", "role_definition_id"}, {"write_pending"}, "role assignment"))
+            if "write_pending" in row and row["write_pending"] is not True:
+                raise SafetyError("Unexpected grant intent flag")
+            if str(row["id"]).lower() in retired_ids:
+                raise SafetyError("Retired role IDs cannot be reused")
             row["principal_id"] = guid(row["principal_id"], "principal_id")
             if row["principal_id"] not in allowed_principals:
                 raise SafetyError("Assignment principal is not the recorded actor or group")
@@ -538,7 +551,7 @@ class AzureCLI:
         allowed = ARM_AUDIENCES if service == "arm" else GRAPH_AUDIENCES
         if c.get("aud") not in allowed or str(c.get("tid", "")).lower() != m.tenant_id or c["exp"] <= time.time():
             raise SafetyError("Operator token audience, tenant, or expiry is invalid")
-        if m.actor and str(c.get("oid", "")).lower() == m.actor["service_principal_object_id"]:
+        if m.actor and guid(c.get("oid"), "operator object ID") == m.actor["service_principal_object_id"]:
             raise SafetyError("Operator identity must be separate from the probe actor")
         self.cache[service] = (token, min(time.time() + 240, c["exp"] - 60))
         return token
@@ -604,6 +617,7 @@ class Guard:
         self.m, self.http, self.operator = manifest, http, operator
         self.last_mutation_started: str | None = None
         self.last_mutation_acknowledged: str | None = None
+        self.last_mutation_response: str | None = None
         self.read_transport_retries = 0
         self.sleeper = sleeper or time.sleep
 
@@ -634,25 +648,41 @@ class Guard:
         if str(rg.get("id", "")).lower() != m.rg_id.lower() or rg.get("tags", {}).get("storm3168LabId") != m.lab_id:
             raise SafetyError("Live resource-group ID or ownership tag does not match")
         storage = self.checked(self.read("arm", m.storage_id + "?api-version=2023-05-01"))
-        if str(storage.get("id", "")).lower() != m.storage_id.lower() or storage.get("name") != m.storage_account:
+        if str(storage.get("id", "")).lower() != m.storage_id.lower() or storage.get("name") != m.storage_account or storage.get("tags", {}).get("storm3168LabId") != m.lab_id:
             raise SafetyError("Live storage account is not the manifest resource")
 
     def actor(self) -> tuple[dict, dict]:
         if not self.m.actor:
             raise SafetyError("Recorded actor required for this action")
         a = self.m.actor
-        app = self.checked(self.read("graph", f"/v1.0/applications/{a['application_object_id']}?$select=id,appId,displayName,passwordCredentials"))
-        sp = self.checked(self.read("graph", f"/v1.0/servicePrincipals/{a['service_principal_object_id']}?$select=id,appId,displayName"))
+        app = self.checked(self.read("graph", f"/v1.0/applications/{a['application_object_id']}?$select=id,appId,displayName,tags,passwordCredentials"))
+        sp = self.checked(self.read("graph", f"/v1.0/servicePrincipals/{a['service_principal_object_id']}?$select=id,appId,displayName,servicePrincipalType,appOwnerOrganizationId,accountEnabled"))
         for obj, expected in [(app, a["application_object_id"]), (sp, a["service_principal_object_id"])]:
-            if str(obj.get("id", "")).lower() != expected or str(obj.get("appId", "")).lower() != a["client_id"] or not str(obj.get("displayName", "")).startswith(self.m.name_prefix):
+            if str(obj.get("id", "")).lower() != expected or str(obj.get("appId", "")).lower() != a["client_id"] or obj.get("displayName") != self.m.name_prefix:
                 raise SafetyError("Live actor ID, client ID, or lab display name mismatches")
+        if (not isinstance(app.get("tags"), list) or "storm3168LabId=" + self.m.lab_id not in app["tags"]
+                or sp.get("servicePrincipalType") != "Application"
+                or str(sp.get("appOwnerOrganizationId", "")).lower() != self.m.tenant_id):
+            raise SafetyError("Actor application ownership or principal type changed")
         return app, sp
+
+    def credential_operator(self) -> str:
+        """Re-read the exact owned application and enabled actor under the lease."""
+        self.ownership()
+        _, sp = self.actor()
+        if sp.get("accountEnabled") is not True:
+            raise SafetyError("The recorded canary actor is disabled or unverified")
+        return self.operator.token("graph")
 
     def group(self) -> dict:
         if not self.m.group:
             raise SafetyError("No owned group recorded")
-        result = self.checked(self.read("graph", f"/v1.0/groups/{self.m.group['object_id']}?$select=id,displayName"))
-        if str(result.get("id", "")).lower() != self.m.group["object_id"] or not str(result.get("displayName", "")).startswith(self.m.name_prefix):
+        result = self.checked(self.read("graph", f"/v1.0/groups/{self.m.group['object_id']}?$select=id,displayName,description,securityEnabled,mailEnabled,groupTypes,isAssignableToRole"))
+        if (str(result.get("id", "")).lower() != self.m.group["object_id"]
+                or result.get("displayName") != self.m.name_prefix + "-access"
+                or result.get("description") != "storm3168LabId=" + self.m.lab_id
+                or result.get("securityEnabled") is not True or result.get("mailEnabled") is not False
+                or result.get("groupTypes") != [] or result.get("isAssignableToRole") is True):
             raise SafetyError("Live group does not match owned group")
         return result
 
@@ -683,7 +713,8 @@ class Guard:
         token = self.operator.token(service)
         self.last_mutation_started = utc_now()
         response = self.http.request(method, (ARM if service == "arm" else GRAPH) + path, {"Authorization": "Bearer " + token}, body)
-        self.last_mutation_acknowledged = utc_now()
+        self.last_mutation_response = utc_now() if not response.transport_error and response.status else None
+        self.last_mutation_acknowledged = self.last_mutation_response if 200 <= response.status < 300 else None
         return response
 
 
@@ -805,7 +836,7 @@ def respond(guard: Guard, action: str, *, execute: bool = False, confirm_lab_id:
     result.update(http_status=response.status, service_code=service_code(response),
                   status="indeterminate" if uncertain else "accepted_unverified" if acknowledged else "failed",
                   mutation_acknowledged=acknowledged, outcome=classify(response))
-    result.update(request_started_at=guard.last_mutation_started, acknowledged_at=guard.last_mutation_acknowledged)
+    result.update(request_started_at=guard.last_mutation_started, response_received_at=guard.last_mutation_response, acknowledged_at=guard.last_mutation_acknowledged)
     if not action.startswith("rotate-key"):
         verification_path = path
         if action == "sp-disable":
@@ -821,6 +852,7 @@ def respond(guard: Guard, action: str, *, execute: bool = False, confirm_lab_id:
         except Exception:
             # Keep the mutation receipt even if operator auth/readback fails.
             verified = Response(0, transport_error=True)
+        result["readback_at"] = utc_now() if verified.status and not verified.transport_error else None
         result["postcondition_http_status"] = verified.status
         result["postcondition_readback"] = "unavailable" if verified.transport_error or verified.status == 0 or verified.status == 429 or verified.status >= 500 else "observed"
         confirmed = False
@@ -921,7 +953,8 @@ def probe_once(m: Manifest, http: HTTP, guard: Guard, capability: str, credentia
                 tags = current.get("tags", {})
                 if (pre_read.status != 200 or pre_read.transport_error
                         or str(current.get("id", "")).lower() != m.storage_id.lower()
-                        or not isinstance(tags, dict)
+                        or current.get("name") != m.storage_account
+                        or not isinstance(tags, dict) or tags.get("storm3168LabId") != m.lab_id
                         or any(not isinstance(k, str) or not isinstance(v, str) for k, v in tags.items())):
                     raise SafetyError("Canary pre-read failed")
             except SafetyError:
@@ -1105,6 +1138,50 @@ def observation_summary(probes: list[dict], *, baseline_allowed: bool = False,
             "interpretation": "Observed capability only. Expiry, network policy and gaps do not prove containment; an independent healthy control and action attribution still need review."}
 
 
+def phase_issues(rows: list[dict], run_id: str) -> list[str]:
+    """Keep partial observations, but never certify an interrupted window."""
+    issues = []
+    starts = [r for r in rows if r.get("kind") == "run_start"]
+    ends = [r for r in rows if r.get("kind") == "run_end"]
+    if not run_id or len(starts) != 1 or starts[0] is not rows[0] or starts[0].get("run_id") != run_id:
+        issues.append("invalid_start")
+    if (len(ends) != 1 or ends[0] is not rows[-1] or ends[0].get("status") != "completed"
+            or ends[0].get("run_id") != run_id):
+        issues.append("missing_or_incomplete_end")
+    probes = [r for r in rows if r.get("kind") == "probe"]
+    if not probes or any(type(row.get("sequence")) is not int or row["sequence"] != i
+                         for i, row in enumerate(probes)):
+        issues.append("missing_or_duplicate_sequence")
+    if len(starts) == 1 and "duration_seconds" in starts[0] and probes and probes[-1].get("outcome") != "expired":
+        duration, interval = starts[0]["duration_seconds"], starts[0].get("interval_seconds")
+        if (type(duration) not in (int, float) or type(interval) not in (int, float) or interval <= 0
+                or len(probes) != int(duration // interval) + 1):
+            issues.append("truncated_schedule")
+    previous = None
+    for probe in probes:
+        try:
+            start = evidence_time(probe.get("request_started_at", probe.get("timestamp")))
+            end = evidence_time(probe.get("response_received_at", probe.get("timestamp")))
+            if start > end or (previous is not None and start <= previous):
+                issues.append("non_unique_or_overlapping_times")
+                break
+            previous = end
+        except SafetyError:
+            issues.append("missing_sample_time")
+            break
+    return issues
+
+
+def mark_partial(summary: dict, issues: list[str]) -> None:
+    summary.update(phase_issues=issues, window_complete=not issues)
+    if issues:
+        summary.update(status="partial", continuous_observation=False, sustained_denial_at_end=False,
+                       observation_end_reason="incomplete_window", denial_onset_right_censored=False)
+        for interval in summary["denial_intervals"]:
+            if interval["end_reason"] == "observation_window_ended":
+                interval["end_reason"] = "incomplete_window"
+
+
 def summarize(rows: list[dict]) -> dict:
     runs: dict[tuple, list[dict]] = {}
     for row in rows:
@@ -1113,6 +1190,10 @@ def summarize(rows: list[dict]) -> dict:
             runs.setdefault(identity, []).append(row)
     output = [{"run_id": identity[0], "capability": identity[1], "auth": identity[2], "credential_label": identity[3], "transport_address_family": identity[4], **observation_summary(probes)}
               for identity, probes in runs.items()]
+    if not all(row.get("simulated") for row in rows):
+        for summary in output:
+            phase = [r for r in rows if r.get("run_id") == summary["run_id"]]
+            mark_partial(summary, phase_issues(phase, summary["run_id"]))
     return {"schema_version": 1, "evidence_type": "offline_demo" if rows and all(r.get("simulated") for r in rows) else "recorded_observations", "status": "observed" if output else "not_tested", "runs": output}
 
 
@@ -1138,6 +1219,9 @@ def summarize_trial(receipt: dict, baseline_rows: list[dict], action_rows: list[
     action = receipt.get("action")
     if action not in (*ACTIONS, "none"):
         raise SafetyError("Unsupported recorded action")
+    acknowledged = False
+    if receipt.get("probe_runs", {}).get("baseline") == receipt.get("probe_runs", {}).get("post_action"):
+        raise SafetyError("Trial phases require distinct run IDs")
     if action == "none":
         if action_rows:
             raise SafetyError("No-action trial unexpectedly contains an action")
@@ -1154,7 +1238,13 @@ def summarize_trial(receipt: dict, baseline_rows: list[dict], action_rows: list[
         for key in ("action", "status", "http_status", "postcondition_verified", "request_started_at", "acknowledged_at", "target"):
             if receipt.get("action_receipt", {}).get(key) != actual.get(key):
                 raise SafetyError("Trial action receipt mismatch")
-        anchor = evidence_time(actual.get("acknowledged_at"))
+        acknowledged = actual.get("mutation_acknowledged") is True
+        for key in ("mutation_acknowledged", "response_received_at", "readback_at"):
+            if receipt.get("action_receipt", {}).get(key) != actual.get(key):
+                raise SafetyError("Action acknowledgment or timing mismatch")
+        anchor = evidence_time(actual.get("acknowledged_at") if acknowledged else actual.get("request_started_at"))
+        if anchor < evidence_time(actual.get("request_started_at")):
+            raise SafetyError("Action acknowledgment preceded its request")
         configuration_verified = actual.get("postcondition_verified") is True
     requested = evidence_time(receipt.get("action_requested_at"))
     if anchor < requested:
@@ -1195,11 +1285,20 @@ def summarize_trial(receipt: dict, baseline_rows: list[dict], action_rows: list[
     if len(allowed) < 2:
         raise SafetyError("Trial requires two successful baseline probes")
     result = observation_summary(post, baseline_allowed=True, last_allowed=allowed[-1]["elapsed_seconds"])
+    issues = [phase + ":" + issue for phase, rows in (("baseline", baseline_rows), ("post_action", post_rows))
+              for issue in phase_issues(rows, receipt["probe_runs"][phase])]
+    mark_partial(result, issues)
+    if not acknowledged and action != "none":
+        result.update(mutation_acknowledged=False, transition_timing="bounded_by_observed_clocks",
+                      acknowledgment_relative_metrics_available=False,
+                      action_request_started_at=actual.get("request_started_at"),
+                      response_received_at=actual.get("response_received_at"), readback_at=actual.get("readback_at"))
     return {"schema_version": 1, "evidence_type": "trial_observations", "status": "observed" if post else "not_tested",
             "trial_id": receipt.get("run_id"), "capability": capability, "auth": auth, "credential_label": label, "transport_address_family": family,
             "action": action, "access_path": receipt.get("access_path"), "action_target_recorded": bool(receipt.get("action_target")),
             "observation_window": {key: receipt.get("observation_window", {}).get(key) for key in ("mode", "duration_seconds", "maximum_seconds", "expiry_margin_seconds", "expiry_window_capped")},
-            "action_configuration_verified": configuration_verified, "time_origin": "action_acknowledged_at" if action != "none" else "no_action_marker",
+            "action_configuration_verified": configuration_verified, "time_origin": "action_acknowledged_at" if acknowledged else "no_action_marker" if action == "none" else "request_started_at",
+            "mutation_acknowledged": acknowledged, "acknowledgment_relative_metrics_available": acknowledged,
             **result}
 
 
