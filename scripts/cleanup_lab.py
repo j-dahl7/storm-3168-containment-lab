@@ -129,6 +129,10 @@ def build_plan(m: Manifest, state: dict | None = None, *, include_storage: bool 
         skipped.append("Security group: not recorded")
     workspace = m.rg_id + "/providers/Microsoft.OperationalInsights/workspaces/" + m.workspace_name
     retained = [{"id": m.rg_id, "reason": "Resource groups are never deleted"}]
+    if m.group:
+        # Keep the group in preflight, never in the mutation allowlist.
+        retained.append({"id": m.group["object_id"], "reason":
+                         "Directory group requires separate owner review of all members and dependent grants"})
     for enabled, kind, rid in [(include_storage, "storage", m.storage_id), (include_workspace, "workspace", workspace)]:
         if enabled:
             targets.append(Target(kind, rid))
@@ -139,7 +143,8 @@ def build_plan(m: Manifest, state: dict | None = None, *, include_storage: bool 
         raise SafetyError("Cleanup targets overlap; reconcile recorded IDs")
     plan = {"schema_version": 1, "lab_id": m.lab_id, "mode": "plan", "live_validation": "not_performed",
             "operations": ([{"action": "disable_and_verify_no_active_runs", "kind": "workflow", "id": workflow.id}] if workflow else [])
-                          + [{"action": "delete_and_verify_absent", "kind": t.kind, "id": t.id} for t in targets],
+                          + [{"action": "delete_and_verify_absent", "kind": t.kind, "id": t.id}
+                             for t in targets if t.kind != "group"],
             "retained": retained, "skipped": skipped,
             "limitations": ["No resource-group, lock, unrecorded object or purge operations",
                             "Optional Sentinel dispatcher, connections and rules are not removed; Activity Log export is removed only when its exact separate receipt exists",
@@ -301,10 +306,37 @@ class Cleanup:
         if any(row.get("properties", {}).get("status") not in terminal for row in response["value"]):
             raise SafetyError("Responder still has an active/unknown run; cleanup does not cancel runs automatically")
 
+    def check_group_dependencies(self) -> None:
+        """Catch visible drift. Scoped inventory cannot authorize deleting a directory group."""
+        for group in self.targets:
+            if group.kind != "group" or self.read_target(group) is None:
+                continue
+            members = self.object_or_absent(self.call("graph", "GET", group.path + "/members?$select=id"))
+            actor = (self.m.actor or {}).get("service_principal_object_id")
+            if (not members or "@odata.nextLink" in members or not isinstance(members.get("value"), list)
+                    or any(not isinstance(row, dict) or not actor or not equal_id(row.get("id"), actor)
+                           for row in members["value"])):
+                raise SafetyError("Directory group membership is incomplete or unexpected; owner review required")
+            path = self.m.rg_id + "/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01&$filter=atScope()"
+            grants = self.object_or_absent(self.call("arm", "GET", path))
+            if not grants or "nextLink" in grants or not isinstance(grants.get("value"), list):
+                raise SafetyError("Incomplete group grant inventory")
+            expected = {t.id.lower() for t in self.targets if t.kind == "assignment"
+                        and equal_id(t.metadata.get("principal_id"), group.id)}
+            for row in grants["value"]:
+                props = row.get("properties") if isinstance(row, dict) else None
+                if not isinstance(props, dict) or not isinstance(props.get("principalId"), str) or not props["principalId"]:
+                    raise SafetyError("Incomplete group grant inventory")
+                if equal_id(props["principalId"], group.id) and str(row.get("id", "")).lower() not in expected:
+                    raise SafetyError("Unexpected group grant; owner review required")
+
     def write(self, target: Target, method: str) -> Response:
+        if target.kind == "group":
+            raise SafetyError("Directory group removal requires separate owner review")
         if target not in self.targets or method not in {"DELETE", "DISABLE"} or (method == "DISABLE" and target.kind != "workflow"):
             raise SafetyError("Mutation is outside the exact cleanup allowlist")
         self.ownership()
+        self.check_group_dependencies()
         current = self.read_target(target)
         if current is None:
             return Response(404)
@@ -352,6 +384,7 @@ class Cleanup:
             # immediately before each mutation to detect mid-run ownership drift.
             for target in self.targets:
                 self.read_target(target)
+            self.check_group_dependencies()
             if self.export_state is not None:
                 if self.manifest_data is None:
                     raise SafetyError("Recorded export cleanup needs the selected original manifest")
@@ -376,6 +409,8 @@ class Cleanup:
                                         "status": "already_absent" if current is None else "disabled_no_active_runs", "observed_at": utc_now()})
                 self.persist(plan)
             for target in self.targets:
+                if target.kind == "group":
+                    continue
                 self.ownership()
                 current = self.read_target(target)
                 if current is None:

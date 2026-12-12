@@ -105,11 +105,11 @@ class ResultsBuilderTests(unittest.TestCase):
             self.assertTrue(row["expiry_observed"])
             self.assertIsNone(row["first_denial_in_qualified_series"])
 
-    def test_gap_preserves_interval_but_excludes_numeric_aggregation(self):
+    def test_gap_breaks_interval_and_excludes_numeric_aggregation(self):
         paths = [self.trial(outcomes=[(0, "authorization_denied"), (10, "transport_error"), (30, "authorization_denied"), (60, "authorization_denied")]) for _ in range(3)]
         report, _ = builder.build_report(paths, self.approve(paths))
         self.assertEqual(report["accepted_trials"][0]["gap_count"], 1)
-        self.assertIsNotNone(report["accepted_trials"][0]["observed_interval_seconds"])
+        self.assertIsNone(report["accepted_trials"][0]["observed_interval_seconds"])
         self.assertEqual(report["aggregates"][0]["comparable_uncensored_trials"], 0)
 
     def test_source_or_capability_changes_do_not_get_combined_into_a_median(self):

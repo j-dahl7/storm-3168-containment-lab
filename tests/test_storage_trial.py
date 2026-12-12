@@ -81,7 +81,8 @@ class StorageTrialTests(unittest.TestCase):
         guard.ownership.assert_not_called()
 
     def exercise(self, *, baseline_ok=True, checksum_ok=True, control_ok=True, action_ack=True,
-                 action_name="rotate-key1", verified=False, failed_control="entra-blob"):
+                 action_name="rotate-key1", verified=False, failed_control="entra-blob",
+                 missing_sequence=False, late=False):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
             folder = root / COHORT
@@ -115,6 +116,7 @@ class StorageTrialTests(unittest.TestCase):
                 try: return kwargs["during_hold"](prepared, state)
                 finally:
                     state["settings_restored"] = True
+                    state["restoration_timing"] = "late" if late else "within_budget"
                     save(state_path, state)
             anchor = time.time()
             def parallel(m, channels, folder, phase, duration, interval):
@@ -123,14 +125,16 @@ class StorageTrialTests(unittest.TestCase):
                     identity = {"run_id": name + phase, "capability": "blob-read", "auth": ch["auth"], "credential_label": ch["label"], "transport_address_family": trial.configured_address_family()}
                     rows = [{"kind": "run_start", **identity, "token_metadata": {k: token_payload[k] for k in ("aud", "iat", "exp")} if ch["auth"] == "bearer" else {}}]
                     offsets = [-60, -40, -20] if phase == "baseline" else [0, 30, 60]
-                    for offset in offsets:
+                    for sequence, offset in enumerate(offsets):
                         outcome = "allowed"
                         if phase == "baseline" and not baseline_ok and name == "key1": outcome = "credential_rejected"
                         affected = {"key1", "service-sas-key1"} if action_name == "rotate-key1" else {"key2", "account-sas-key2"} if action_name == "rotate-key2" else {"key1", "key2", "service-sas-key1", "account-sas-key2"}
                         if phase != "baseline" and name in affected: outcome = "credential_rejected"
                         if phase != "baseline" and not control_ok and name == failed_control: outcome = "network_denied"
                         stamp = datetime.fromtimestamp(anchor + offset, timezone.utc).isoformat()
-                        rows.append({"kind": "probe", **identity, "outcome": outcome, "timestamp": stamp, "request_started_at": stamp, "response_received_at": stamp})
+                        rows.append({"kind": "probe", **identity, "sequence": sequence, "outcome": outcome, "timestamp": stamp, "request_started_at": stamp, "response_received_at": stamp})
+                    if missing_sequence and phase != "baseline" and name == "key1":
+                        rows[-1].pop("sequence")
                     rows.append({"kind": "run_end", "run_id": identity["run_id"], "status": "completed"})
                     for row in rows: append(folder / name / (phase + ".jsonl"), row)
                     results[name] = rows
@@ -163,6 +167,17 @@ class StorageTrialTests(unittest.TestCase):
         self.assertTrue(receipt["valid_trial"])
         self.assertTrue(cleaned)
         self.assertTrue(lease["cleanup_confirmed"])
+
+    def test_incomplete_linked_window_does_not_count(self):
+        receipt, _, _, _, _ = self.exercise(missing_sequence=True)
+        self.assertFalse(receipt["valid_trial"])
+        self.assertEqual(receipt["incomplete_windows"], ["key1"])
+
+    def test_late_restore_is_reported_separately(self):
+        receipt, _, _, _, _ = self.exercise(late=True)
+        self.assertTrue(receipt["storage_restored"])
+        self.assertFalse(receipt["valid_trial"])
+        self.assertEqual(receipt["restoration_timing"], "late")
 
     def test_baseline_failure_prevents_response_and_cleans_up(self):
         receipt, failure, actions, cleaned, lease = self.exercise(baseline_ok=False)

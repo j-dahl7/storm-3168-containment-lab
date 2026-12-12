@@ -46,13 +46,15 @@ class RoundTwoHarnessTests(unittest.TestCase):
             respond(Guard(manifest, fake, Operator()), "role-delete", execute=True, confirm_lab_id=LAB, assignment_id=manifest.role_assignments[0]["id"])
         self.assertEqual(fake.calls, [])
 
-    def test_gap_is_visible_and_neither_advances_nor_resets_denial_series(self):
+    def test_gap_breaks_denial_series_without_erasing_evidence(self):
         rows = [{"elapsed_seconds": t, "outcome": outcome} for t, outcome in [(0, "allowed"), (10, "credential_rejected"), (30, "transport_error"), (40, "credential_rejected"), (70, "credential_rejected"), (90, "throttled")]]
         result = observation_summary(rows)
-        self.assertTrue(result["sustained_credential_rejection_observed"])
-        self.assertEqual(len(result["denial_intervals"]), 1)
-        self.assertEqual(result["denial_intervals"][0]["last_observed_seconds"], 70)
-        self.assertEqual(result["denial_intervals"][0]["inconclusive_samples"], 2)
+        self.assertFalse(result["sustained_credential_rejection_observed"])
+        self.assertEqual(len(result["denial_intervals"]), 2)
+        self.assertEqual(result["denial_intervals"][0]["last_observed_seconds"], 10)
+        self.assertEqual(result["denial_intervals"][1]["last_observed_seconds"], 70)
+        self.assertTrue(all(row["inconclusive_samples"] == 1 and row["end_reason"] == "observation_gap"
+                            for row in result["denial_intervals"]))
         self.assertFalse(result["continuous_observation"])
         self.assertEqual(len(result["observation_gaps"]), 2)
         self.assertFalse(result["sustained_denial_at_end"])

@@ -55,6 +55,8 @@ class Cloud:
         self.lock = None
         self.runs = {"value": []}
         self.locks = {"value": []}
+        self.members = {"value": []}
+        self.grants = {"value": []}
         self.objects = {}
         self.reject_delete = None
         self.keep_deleted = False
@@ -98,7 +100,11 @@ class Cloud:
             return response(data=self.runs)
         if "/Microsoft.Authorization/locks?" in url:
             return response(data=self.locks)
-        if "/resources?" in url or "/Microsoft.Authorization/roleAssignments?" in url:
+        if "/members?" in url:
+            return response(data=self.members)
+        if "/Microsoft.Authorization/roleAssignments?" in url:
+            return response(data=self.grants)
+        if "/resources?" in url:
             return response(data={"value": []})
         if method == "GET":
             item = self.objects.get(url)
@@ -149,7 +155,7 @@ class CleanupTests(unittest.TestCase):
         self.assertNotIn("storage", [t.kind for t in self.targets])
         self.assertNotIn("workspace", [t.kind for t in self.targets])
         self.assertNotIn(self.m.rg_id, [t.id for t in self.targets])
-        self.assertEqual(len(self.plan["retained"]), 3)
+        self.assertEqual(len(self.plan["retained"]), 4)
         self.assertEqual(self.plan["live_validation"], "not_performed")
 
     def test_missing_state_does_not_derive_workflow_role_or_managed_identity(self):
@@ -194,7 +200,28 @@ class CleanupTests(unittest.TestCase):
         targets, plan = cleanup.build_plan(self.m, self.state, include_workspace=True, include_storage=True,
                                            acknowledge_data_loss=True, confirm_storage_name=self.m.storage_account)
         self.assertEqual([t.kind for t in targets][-2:], ["storage", "workspace"])
-        self.assertEqual([r["id"] for r in plan["retained"]], [self.m.rg_id])
+        self.assertEqual([r["id"] for r in plan["retained"]], [self.m.rg_id, self.m.group["object_id"]])
+
+    def test_group_requires_separate_owner_review_even_if_empty(self):
+        self.assertNotIn("group", [row["kind"] for row in self.plan["operations"]])
+        with self.assertRaisesRegex(SafetyError, "separate owner review"):
+            self.worker.write(self.target("group"), "DELETE")
+        self.execute()
+        self.assertFalse(any("/groups/" in url for _, url in self.cloud.writes))
+
+    def test_unverified_members_or_extra_grants_prevent_writes(self):
+        for members in ({"value": None}, {"value": [], "@odata.nextLink": "more"}, {"value": [{"id": MI}]}):
+            self.cloud.members = members
+            self.assert_stops_before_write("membership")
+        self.cloud.members = {"value": [{"id": SP}]}
+        self.cloud.grants = {"value": [{"id": "unrecorded", "properties": {"principalId": self.m.group["object_id"]}}]}
+        self.assert_stops_before_write("Unexpected group grant")
+
+    def test_membership_drift_after_disable_prevents_deletes(self):
+        self.cloud.after_mutation = lambda cloud: cloud.members.update(value=[{"id": MI}])
+        with self.assertRaisesRegex(SafetyError, "membership"):
+            self.execute()
+        self.assertEqual([v for v, _ in self.cloud.writes], ["POST"])
 
     def test_subscription_and_confirmation_required_before_reads(self):
         with self.assertRaisesRegex(SafetyError, "confirmation mismatch"):

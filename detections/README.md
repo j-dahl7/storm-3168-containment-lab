@@ -39,7 +39,7 @@ AzureActivity does not reliably record GET enumeration and cannot establish Blob
 
 ## Native analytic template
 
-Explicit parameters: workspaceName, labResourceGroupId, actorObjectId, labId and ruleId; enableRule defaults false. The ARM deployment's target group must contain the existing Sentinel workspace; the monitored lab group may differ. This template creates only one workspace-scoped scheduled analytic rule. It does not onboard Sentinel, create a connector, enable a playbook or grant any role.
+Supply `workspaceName`, `labResourceGroupId`, `actorObjectId`, `labId`, `ruleId`, `notBeforeUtc` and `notAfterUtc`. The example uses an expired ten-minute window and keeps `enableRule` false. Any future window or activation requires separate approval. The deployment target must contain the existing Sentinel workspace. The monitored lab group may differ. This template creates only one workspace-scoped scheduled analytic rule. It does not onboard Sentinel, create a connector, enable a playbook or grant any role.
 
 The optional dispatcher contract uses ActorObjectId, LabId, ResourceId, ProviderEventId and ProviderEventTime. ProviderEventTime is the source TimeGenerated formatted as UTC, allowing delayed events from an older trial to be rejected even when they create a new incident. LabId is the configured lab UUID. The dispatcher refetches server evidence and verifies the exact rule, singleton details, ownership and bounded trial window; incident text is not authorization. The candidate list includes ListKeys, listAccountSas and listServiceSas as well as key regeneration and destructive operations.
 

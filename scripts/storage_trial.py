@@ -299,8 +299,12 @@ def run_cohort(data: dict, guard: Guard, folder: Path, action: str, ip: str, dur
                 any(r.get("kind") == "run_end" and r.get("status") == "completed" for r in rows)
                 and sum(r.get("kind") == "probe" and r.get("outcome") in {"allowed", "authorization_denied", "credential_rejected"} for r in rows) >= 2
                 and not any(r.get("outcome") == "expired" for r in rows) for rows in after.values())
+            receipt["incomplete_windows"] = []
             for name in CHANNELS:
                 linked, summary = link(prepared, trial_id, before[name], [action_receipt], after[name])
+                if summary.get("window_complete") is not True:
+                    receipt["incomplete_windows"].append(name)
+                    receipt["all_channels_observed"] = False
                 if summary["transport_address_family"] != receipt["transport_address_family"]:
                     raise SafetyError("Channel transport differs from the declared cohort")
                 save(folder / name / "linked.json", {"receipt": linked, "summary": summary,
@@ -347,12 +351,15 @@ def run_cohort(data: dict, guard: Guard, folder: Path, action: str, ip: str, dur
             state = load_json(state_path) if state_path.exists() else {}
             initial_settings(account(guard))
             receipt["storage_restored"] = state.get("settings_restored") is True or not state_path.exists()
+            receipt["restoration_timing"] = state.get("restoration_timing", "unverified")
         except BaseException as exc:
             receipt["storage_restored"] = False
             cleanup_error = cleanup_error or exc
         receipt["source_unchanged"] = source_hashes() == receipt["source_hashes"]
         receipt["finished_at"] = stamp(time.time())
-        receipt["valid_trial"] = receipt["status"] == "observation_completed" and receipt["source_unchanged"] and receipt["credential_cleanup_verified"] and receipt["storage_restored"]
+        receipt["valid_trial"] = (receipt["status"] == "observation_completed" and receipt["source_unchanged"]
+                                  and receipt["credential_cleanup_verified"] and receipt["storage_restored"]
+                                  and receipt.get("restoration_timing") == "within_budget")
         persist()
         finish_trial(data, trial_id, cleanup_confirmed=receipt["credential_cleanup_verified"] and receipt["storage_restored"] and receipt["action_unambiguous"], outcome=receipt["status"])
         if cleanup_error:
