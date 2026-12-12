@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://nineliveszerotrust.com/"><img src="https://raw.githubusercontent.com/j-dahl7/j-dahl7/7f740e91fb563554111dc37f13e59f8d0e969581/assets/nine-lives-banner.png" width="100%" alt="Nine Lives, Zero Trust — Curiosity Verified." /></a>
+</p>
+
 # Storm-3168: When Does a Compromised Service Principal Actually Lose Access?
 
 A reproducible Microsoft Sentinel and Azure containment study for [Nine Lives, Zero Trust](https://nineliveszerotrust.com/). The question is when a **specific capability** stops working after a response action, and what access remains.
